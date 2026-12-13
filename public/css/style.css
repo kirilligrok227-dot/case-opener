@@ -1146,3 +1146,216 @@ body {
   font-weight: 700;
   color: var(--text-muted);
 }
+
+/* ========== Chat ========== */
+.chat-box {
+  height: 360px;
+  overflow-y: auto;
+  background: rgba(0,0,0,0.25);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-msg {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 10px;
+  max-width: 92%;
+}
+
+.chat-msg.mine {
+  align-self: flex-end;
+  border-color: rgba(91, 156, 255, 0.35);
+  background: rgba(91, 156, 255, 0.1);
+}
+
+.chat-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+
+.chat-user {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.chat-time {
+  color: var(--text-muted);
+}
+
+.chat-text {
+  font-size: 13px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.chat-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ========== Live drops ========== */
+.live-drops {
+  border-bottom: 1px solid var(--border);
+  background: rgba(0,0,0,0.35);
+  overflow: hidden;
+}
+
+.live-drops-track {
+  display: flex;
+  gap: 10px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.live-drops-track::-webkit-scrollbar {
+  height: 4px;
+}
+
+.live-drop {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 160px;
+  max-width: 200px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+}
+
+.live-drop img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.live-drop-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.live-drop-user {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-drop-name {
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+.live-drop-price {
+  font-size: 11px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.live-drop-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 8px 4px;
+}
+
+/* ========== Leaderboard ========== */
+.lb-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.lb-tab {
+  flex: 1;
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.04);
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lb-tab.active {
+  color: var(--text);
+  border-color: rgba(91,156,255,0.45);
+  background: rgba(91,156,255,0.12);
+  box-shadow: 0 0 16px rgba(91,156,255,0.12);
+}
+
+.lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.lb-row.mine {
+  border-color: rgba(240,180,41,0.45);
+  box-shadow: 0 0 20px rgba(240,180,41,0.1);
+}
+
+.lb-rank {
+  width: 36px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.lb-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.lb-name {
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lb-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.lb-value {
+  font-weight: 800;
+  color: var(--gold);
+  font-size: 13px;
+  white-space: nowrap;
+}

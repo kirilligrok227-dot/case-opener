@@ -148,11 +148,19 @@
         <button class="logout-btn" onclick="logout()">Выйти</button>
       </div>
     </header>
+    <div id="live-drops" class="live-drops" aria-label="Последние дропы">
+      <div class="live-drops-track" id="live-drops-track">
+        <div class="live-drop-empty">Пока нет дропов — открой кейс</div>
+      </div>
+    </div>
 
     <nav class="nav">
       <button class="nav-btn active" data-section="cases">Кейсы</button>
       <button class="nav-btn" data-section="inventory">Инвентарь</button>
       <button class="nav-btn" data-section="upgrade">Апгрейд</button>
+      <button class="nav-btn" data-section="trades">Трейды</button>
+      <button class="nav-btn" data-section="chat">Чат</button>
+      <button class="nav-btn" data-section="leaderboard">Топ</button>
       <button class="nav-btn" data-section="stats">Статистика</button>
       <button class="nav-btn" data-section="admin" style="display:none">Админ</button>
     </nav>
@@ -231,6 +239,60 @@
           <button class="btn btn-secondary" style="width:auto;padding:8px 14px;font-size:13px" onclick="sellAll()">Продать всё</button>
         </div>
         <div id="inventory-list"></div>
+      </section>
+
+      
+      
+      <section id="section-trades" class="section">
+        <h2 class="section-title">Трейды</h2>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Подарить скин</div>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px">Выбери свой предмет и логин игрока</p>
+          <div id="gift-my-list" class="upgrade-list-wrap" style="max-height:160px;margin-bottom:10px"></div>
+          <input id="gift-username" class="auth-input" type="text" placeholder="Логин игрока" maxlength="20" />
+          <button class="btn btn-gold" onclick="sendGift()">Подарить</button>
+        </div>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Создать трейд</div>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px">1. Твои предметы</p>
+          <div id="trade-my-list" class="upgrade-list-wrap" style="max-height:160px;margin-bottom:10px"></div>
+          <input id="trade-username" class="auth-input" type="text" placeholder="Логин игрока" maxlength="20" />
+          <button class="btn btn-secondary" style="margin-bottom:10px" onclick="loadTradePartner()">Найти игрока</button>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px">2. Его предметы (необязательно)</p>
+          <div id="trade-their-list" class="upgrade-list-wrap" style="max-height:160px;margin-bottom:10px">
+            <p class="upgrade-hint">Сначала найди игрока</p>
+          </div>
+          <button class="btn btn-primary" onclick="createTrade()">Отправить трейд</button>
+        </div>
+
+        <div class="odds-card">
+          <div class="title">Входящие / исходящие</div>
+          <div id="trades-list"></div>
+        </div>
+      </section>
+
+      <section id="section-chat" class="section">
+        <h2 class="section-title">Чат</h2>
+        <p style="color:var(--text-muted);font-size:13px;margin-bottom:12px">Общий чат игроков. Обновляется автоматически.</p>
+        <div id="chat-box" class="chat-box"></div>
+        <div class="chat-input-row">
+          <input id="chat-input" class="auth-input" type="text" maxlength="200" placeholder="Сообщение..." style="margin:0;flex:1" />
+          <button class="btn btn-primary" style="width:auto;padding:12px 16px" onclick="sendChatMessage()">Отправить</button>
+        </div>
+        <button id="chat-clear-btn" class="btn btn-secondary" style="margin-top:10px;display:none" onclick="clearChatMessages()">Очистить чат (админ)</button>
+      </section>
+
+      
+      <section id="section-leaderboard" class="section">
+        <h2 class="section-title">Лидерборд</h2>
+        <div class="lb-tabs">
+          <button class="lb-tab active" data-lb="wealth" onclick="switchLbTab('wealth')">Капитал</button>
+          <button class="lb-tab" data-lb="opens" onclick="switchLbTab('opens')">Открытия</button>
+          <button class="lb-tab" data-lb="inv" onclick="switchLbTab('inv')">Инвентарь</button>
+        </div>
+        <div id="leaderboard-list" class="lb-list"></div>
       </section>
 
       <section id="section-stats" class="section">

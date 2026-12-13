@@ -43,8 +43,8 @@ const API = {
   sellAll() {
     return this.request('POST', '/sell-all');
   },
-  getUpgradeTargets(minPrice) {
-    return this.request('GET', `/upgrade/targets?minPrice=${minPrice || 0}`);
+  getUpgradeTargets(inventoryId) {
+    return this.request('GET', `/upgrade/targets?inventoryId=${inventoryId || 0}`);
   },
   upgrade(inventoryId, targetSkinId) {
     return this.request('POST', '/upgrade', { inventoryId, targetSkinId });
@@ -86,5 +86,38 @@ const API = {
   },
   setUpgradeLuck(id, upgradeLuck) {
     return this.request('POST', `/admin/users/${id}/upgrade-luck`, { upgradeLuck });
+  },
+  getDrops() {
+    return this.request('GET', '/drops');
+  },
+  getLeaderboard() {
+    return this.request('GET', '/leaderboard');
+  },
+  getTradeUser(username) {
+    return this.request('GET', `/trade/user/${encodeURIComponent(username)}`);
+  },
+  sendGift(inventoryId, toUsername) {
+    return this.request('POST', '/gift', { inventoryId, toUsername });
+  },
+  getTrades() {
+    return this.request('GET', '/trades');
+  },
+  createTrade(toUsername, offerIds, requestIds) {
+    return this.request('POST', '/trades', { toUsername, offerIds, requestIds });
+  },
+  acceptTrade(id) {
+    return this.request('POST', `/trades/${id}/accept`);
+  },
+  declineTrade(id) {
+    return this.request('POST', `/trades/${id}/decline`);
+  },
+  getChat() {
+    return this.request('GET', '/chat');
+  },
+  sendChat(text) {
+    return this.request('POST', '/chat', { text });
+  },
+  clearChat() {
+    return this.request('DELETE', '/chat');
   }
 };

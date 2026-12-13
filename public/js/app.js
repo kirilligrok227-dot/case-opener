@@ -8,7 +8,14 @@ const state = {
   upgradeSelectedId: null,
   upgradeTargetId: null,
   upgradeTargets: [],
-  upgradeBusy: false
+  upgradeBusy: false,
+  chatTimer: null,
+  lastChatId: 0,
+  dropsTimer: null,
+  giftSelectedId: null,
+  tradeOfferIds: [],
+  tradeRequestIds: [],
+  tradePartner: null
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -46,6 +53,7 @@ function showApp() {
   const adminBtn = $('[data-section="admin"]');
   if (adminBtn) adminBtn.style.display = state.user?.isAdmin ? 'block' : 'none';
   updateDailyBanner();
+  startLiveDrops();
 }
 
 function renderAll() {
@@ -107,6 +115,8 @@ function setupAuthForms() {
 }
 
 function logout() {
+  stopChatPolling();
+  stopLiveDrops();
   API.setToken(null);
   state.user = null;
   showAuth();
@@ -186,7 +196,7 @@ function renderInventory() {
     <div class="inventory-grid">
       ${inv.map(item => {
         const rarity = RARITIES[item.rarity] || { color: '#888' };
-        const img = getWeaponImage(item.weapon);
+        const img = getSkinImage(item);
         const wearText = item.wearName || '';
         const stBadge = item.statTrak ? '<span class="st-badge">ST</span>' : '';
         const rClass = 'rarity-' + (item.rarity || 'milspec');
@@ -214,9 +224,13 @@ function setupNavigation() {
       $(`#section-${target}`)?.classList.add('active');
       if (target === 'inventory') renderInventory();
       if (target === 'cases') renderCases();
+      if (target === 'leaderboard') loadLeaderboard();
       if (target === 'stats') renderStats();
       if (target === 'admin') renderAdminUsers();
       if (target === 'upgrade') renderUpgrade();
+      if (target === 'trades') renderTradesPage();
+      if (target === 'chat') startChat();
+      else stopChatPolling();
     });
   });
 }
@@ -291,6 +305,7 @@ async function openCase() {
       SFX.spinStop();
       SFX.win(wonSkin.rarity);
       showResult(wonSkin, data.item.id);
+      loadLiveDrops();
     }, 5100);
   } catch (err) {
     state.isSpinning = false;
@@ -322,7 +337,7 @@ function startReelAnimation(wonSkin) {
     const label = (skin.name || '').split('|')[0].trim();
     return `
       <div class="reel-item" data-idx="${idx}">
-        <img src="${getWeaponImage(skin.weapon)}" alt="" />
+        <img src="${getSkinImage(skin)}" alt="" />
         <div class="skin-name">${label}</div>
         <div class="rarity-bar" style="background:${rarity.color}"></div>
       </div>`;
@@ -362,7 +377,7 @@ function showResult(skin, invId) {
   const rClass = 'rarity-' + (skin.rarity || 'milspec');
   resultArea.innerHTML = `
     <div class="result-card ${rClass}" style="border-color:${rarity.color}">
-      <img src="${getWeaponImage(skin.weapon)}" alt="${skin.name}" />
+      <img src="${getSkinImage(skin)}" alt="${skin.name}" />
       ${stLine}
       <div class="skin-title">${skin.name}</div>
       <div class="rarity-name" style="color:${rarity.color}">${rarity.name}</div>
@@ -660,7 +675,7 @@ function renderUpgrade() {
 
   list.innerHTML = `<div class="upgrade-grid">${inv.map(item => {
     const rarity = RARITIES[item.rarity] || { color: '#888', name: item.rarity };
-    const img = getWeaponImage(item.weapon);
+    const img = getSkinImage(item);
     return `
       <div class="upgrade-card" id="up-item-${item.id}" onclick="selectUpgradeItem(${item.id})">
         <div class="upgrade-card-bar" style="background:${rarity.color}"></div>
@@ -688,23 +703,26 @@ async function selectUpgradeItem(id) {
   if (!item) return;
 
   try {
-    const targets = await API.getUpgradeTargets(item.price);
+    const targets = await API.getUpgradeTargets(item.id);
     state.upgradeTargets = targets;
     const box = $('#upgrade-target-list');
     if (!targets.length) {
       box.innerHTML = '<p class="upgrade-hint">Нет более дорогих скинов</p>';
       return;
     }
-    box.innerHTML = `<div class="upgrade-grid">${targets.map(t => {
+        box.innerHTML = `<div class="upgrade-grid">${targets.map(t => {
       const rarity = RARITIES[t.rarity] || { color: '#888', name: t.rarity };
       const chance = Math.min(95, Math.max(1, (item.price / t.price) * 100));
-      const img = getWeaponImage(t.weapon);
+      const img = getSkinImage(t);
+      const safeId = encodeURIComponent(t.id);
+      const metaExtra = [t.wearName, t.statTrak ? 'StatTrak™' : ''].filter(Boolean).join(' · ');
       return `
-        <div class="upgrade-card" id="up-target-${t.id}" onclick="selectUpgradeTarget('${t.id}')">
+        <div class="upgrade-card" data-tid="${safeId}" onclick="selectUpgradeTarget(decodeURIComponent('${safeId}'))">
           <div class="upgrade-card-bar" style="background:${rarity.color}"></div>
           <img src="${img}" alt="" />
           <div class="upgrade-card-name">${t.name}</div>
           <div class="upgrade-card-meta" style="color:${rarity.color}">${rarity.name || t.rarity}</div>
+          <div class="upgrade-card-meta">${metaExtra}</div>
           <div class="upgrade-card-chance">шанс ${chance.toFixed(1)}%</div>
           <div class="upgrade-card-price">${t.price.toLocaleString('ru-RU')} 🪙</div>
         </div>`;
@@ -720,9 +738,8 @@ function selectUpgradeTarget(targetId) {
   const target = state.upgradeTargets.find(t => t.id === targetId);
   if (!item || !target) return;
 
-  state.upgradeTargets.forEach(t => {
-    const el = document.getElementById('up-target-' + t.id);
-    if (el) el.classList.toggle('selected', t.id === targetId);
+  document.querySelectorAll('#upgrade-target-list .upgrade-card').forEach(el => {
+    el.classList.toggle('selected', decodeURIComponent(el.getAttribute('data-tid') || '') === targetId);
   });
 
   let chance = (item.price / target.price) * 100;
@@ -829,6 +846,375 @@ function playUpgradeAnimation(chance, success) {
       });
     });
   });
+}
+
+
+
+
+// ========== Trades & Gifts ==========
+function renderTradesPage() {
+  state.giftSelectedId = null;
+  state.tradeOfferIds = [];
+  state.tradeRequestIds = [];
+  state.tradePartner = null;
+  renderGiftList();
+  renderTradeMyList();
+  $('#trade-their-list').innerHTML = '<p class="upgrade-hint">Сначала найди игрока</p>';
+  loadTradesList();
+}
+
+function renderGiftList() {
+  const inv = state.user?.inventory || [];
+  const box = $('#gift-my-list');
+  if (!box) return;
+  if (!inv.length) {
+    box.innerHTML = '<p class="upgrade-hint">Инвентарь пуст</p>';
+    return;
+  }
+  box.innerHTML = `<div class="upgrade-grid">${inv.map(item => {
+    const rarity = RARITIES[item.rarity] || { color: '#888' };
+    return `<div class="upgrade-card ${state.giftSelectedId===item.id?'selected':''}" onclick="selectGiftItem(${item.id})">
+      <div class="upgrade-card-bar" style="background:${rarity.color}"></div>
+      <img src="${getSkinImage(item)}" alt="" />
+      <div class="upgrade-card-name">${item.name}</div>
+      <div class="upgrade-card-price">${item.price.toLocaleString('ru-RU')} 🪙</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function selectGiftItem(id) {
+  state.giftSelectedId = id;
+  renderGiftList();
+}
+
+async function sendGift() {
+  if (!state.giftSelectedId) return showToast('Выбери скин', 'error');
+  const toUsername = ($('#gift-username')?.value || '').trim();
+  if (!toUsername) return showToast('Введи логин', 'error');
+  try {
+    const data = await API.sendGift(state.giftSelectedId, toUsername);
+    state.user.inventory = data.inventory;
+    state.user.balance = data.balance;
+    renderBalance();
+    renderInventory();
+    renderTradesPage();
+    showToast('Подарок отправлен!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderTradeMyList() {
+  const inv = state.user?.inventory || [];
+  const box = $('#trade-my-list');
+  if (!box) return;
+  if (!inv.length) {
+    box.innerHTML = '<p class="upgrade-hint">Инвентарь пуст</p>';
+    return;
+  }
+  box.innerHTML = `<div class="upgrade-grid">${inv.map(item => {
+    const rarity = RARITIES[item.rarity] || { color: '#888' };
+    const sel = state.tradeOfferIds.includes(item.id);
+    return `<div class="upgrade-card ${sel?'selected':''}" onclick="toggleTradeOffer(${item.id})">
+      <div class="upgrade-card-bar" style="background:${rarity.color}"></div>
+      <img src="${getSkinImage(item)}" alt="" />
+      <div class="upgrade-card-name">${item.name}</div>
+      <div class="upgrade-card-price">${item.price.toLocaleString('ru-RU')} 🪙</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function toggleTradeOffer(id) {
+  const i = state.tradeOfferIds.indexOf(id);
+  if (i >= 0) state.tradeOfferIds.splice(i, 1);
+  else if (state.tradeOfferIds.length < 8) state.tradeOfferIds.push(id);
+  renderTradeMyList();
+}
+
+async function loadTradePartner() {
+  const username = ($('#trade-username')?.value || '').trim();
+  if (!username) return showToast('Введи логин', 'error');
+  try {
+    const data = await API.getTradeUser(username);
+    state.tradePartner = data;
+    state.tradeRequestIds = [];
+    const inv = data.inventory || [];
+    const box = $('#trade-their-list');
+    if (!inv.length) {
+      box.innerHTML = '<p class="upgrade-hint">У игрока пустой инвентарь</p>';
+      return;
+    }
+    box.innerHTML = `<div class="upgrade-grid">${inv.map(item => {
+      const rarity = RARITIES[item.rarity] || { color: '#888' };
+      return `<div class="upgrade-card" id="trade-req-${item.id}" onclick="toggleTradeRequest(${item.id})">
+        <div class="upgrade-card-bar" style="background:${rarity.color}"></div>
+        <img src="${getSkinImage(item)}" alt="" />
+        <div class="upgrade-card-name">${item.name}</div>
+        <div class="upgrade-card-price">${item.price.toLocaleString('ru-RU')} 🪙</div>
+      </div>`;
+    }).join('')}</div>`;
+    showToast('Игрок найден', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function toggleTradeRequest(id) {
+  const i = state.tradeRequestIds.indexOf(id);
+  if (i >= 0) state.tradeRequestIds.splice(i, 1);
+  else if (state.tradeRequestIds.length < 8) state.tradeRequestIds.push(id);
+  state.tradePartner?.inventory?.forEach(item => {
+    const el = document.getElementById('trade-req-' + item.id);
+    if (el) el.classList.toggle('selected', state.tradeRequestIds.includes(item.id));
+  });
+}
+
+async function createTrade() {
+  const toUsername = ($('#trade-username')?.value || '').trim();
+  if (!toUsername) return showToast('Введи логин', 'error');
+  if (!state.tradeOfferIds.length) return showToast('Выбери свои предметы', 'error');
+  try {
+    await API.createTrade(toUsername, state.tradeOfferIds, state.tradeRequestIds);
+    showToast('Трейд отправлен', 'success');
+    state.tradeOfferIds = [];
+    state.tradeRequestIds = [];
+    renderTradeMyList();
+    loadTradesList();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function loadTradesList() {
+  const box = $('#trades-list');
+  if (!box) return;
+  try {
+    const trades = await API.getTrades();
+    if (!trades.length) {
+      box.innerHTML = '<p class="upgrade-hint">Нет активных трейдов</p>';
+      return;
+    }
+    box.innerHTML = trades.map(t => {
+      const incoming = t.toId === state.user.id;
+      const offerNames = (t.offerItems || []).map(i => i.name).join(', ') || '—';
+      const reqNames = (t.requestItems || []).map(i => i.name).join(', ') || '—';
+      const actions = incoming
+        ? `<button class="btn btn-primary" style="margin-top:8px" onclick="acceptTrade(${t.id})">Принять</button>
+           <button class="btn btn-secondary" style="margin-top:8px" onclick="declineTrade(${t.id})">Отклонить</button>`
+        : `<button class="btn btn-secondary" style="margin-top:8px" onclick="declineTrade(${t.id})">Отменить</button>`;
+      return `<div class="odds-card" style="margin-top:10px">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px">${incoming ? 'Входящий от' : 'Исходящий к'} <span style="color:var(--accent)">${incoming ? t.fromUsername : t.toUsername}</span></div>
+        <div style="font-size:12px;color:var(--text-muted)">Отдаёт: ${offerNames}</div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">Просит: ${reqNames}</div>
+        ${actions}
+      </div>`;
+    }).join('');
+  } catch (err) {
+    box.innerHTML = `<p class="upgrade-hint">${err.message}</p>`;
+  }
+}
+
+async function acceptTrade(id) {
+  try {
+    const data = await API.acceptTrade(id);
+    state.user.inventory = data.inventory;
+    renderInventory();
+    renderTradesPage();
+    showToast('Трейд принят!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function declineTrade(id) {
+  try {
+    await API.declineTrade(id);
+    loadTradesList();
+    showToast('Трейд отклонён', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+
+// ========== Leaderboard ==========
+state.lbTab = 'wealth';
+state.lbData = null;
+
+async function loadLeaderboard() {
+  const box = $('#leaderboard-list');
+  if (box) box.innerHTML = '<p class="upgrade-hint">Загрузка...</p>';
+  try {
+    state.lbData = await API.getLeaderboard();
+    renderLeaderboard();
+  } catch (err) {
+    if (box) box.innerHTML = `<p class="upgrade-hint">${err.message}</p>`;
+  }
+}
+
+function switchLbTab(tab) {
+  state.lbTab = tab;
+  document.querySelectorAll('.lb-tab').forEach(b => {
+    b.classList.toggle('active', b.getAttribute('data-lb') === tab);
+  });
+  renderLeaderboard();
+}
+
+function renderLeaderboard() {
+  const box = $('#leaderboard-list');
+  if (!box || !state.lbData) return;
+  const tab = state.lbTab || 'wealth';
+  const list = tab === 'opens' ? state.lbData.byOpens
+    : tab === 'inv' ? state.lbData.byInv
+    : state.lbData.byWealth;
+
+  if (!list || !list.length) {
+    box.innerHTML = '<p class="upgrade-hint">Пока никого нет</p>';
+    return;
+  }
+
+  box.innerHTML = list.map((row, idx) => {
+    const rank = idx + 1;
+    const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`;
+    const mine = state.user && row.id === state.user.id;
+    const mainVal = tab === 'opens' ? `${row.opened} откр.`
+      : tab === 'inv' ? `${row.invValue.toLocaleString('ru-RU')} 🪙`
+      : `${row.totalWealth.toLocaleString('ru-RU')} 🪙`;
+    const sub = tab === 'opens'
+      ? `инв. ${row.invValue.toLocaleString('ru-RU')} · баланс ${row.balance.toLocaleString('ru-RU')}`
+      : tab === 'inv'
+        ? `${row.invCount} предметов · баланс ${row.balance.toLocaleString('ru-RU')}`
+        : `инв. ${row.invValue.toLocaleString('ru-RU')} · баланс ${row.balance.toLocaleString('ru-RU')} · ${row.opened} откр.`;
+    return `<div class="lb-row ${mine ? 'mine' : ''}">
+      <div class="lb-rank">${medal}</div>
+      <div class="lb-info">
+        <div class="lb-name">${escapeHtml(row.username)}${mine ? ' (ты)' : ''}</div>
+        <div class="lb-sub">${sub}</div>
+      </div>
+      <div class="lb-value">${mainVal}</div>
+    </div>`;
+  }).join('');
+}
+
+// ========== Live drops feed ==========
+function startLiveDrops() {
+  loadLiveDrops();
+  stopLiveDrops();
+  state.dropsTimer = setInterval(loadLiveDrops, 4000);
+}
+
+function stopLiveDrops() {
+  if (state.dropsTimer) {
+    clearInterval(state.dropsTimer);
+    state.dropsTimer = null;
+  }
+}
+
+async function loadLiveDrops() {
+  try {
+    const drops = await API.getDrops();
+    renderLiveDrops(drops || []);
+  } catch (e) {}
+}
+
+function renderLiveDrops(drops) {
+  const track = $('#live-drops-track');
+  if (!track) return;
+  if (!drops.length) {
+    track.innerHTML = '<div class="live-drop-empty">Пока нет дропов — открой кейс</div>';
+    return;
+  }
+  track.innerHTML = drops.map(d => {
+    const rarity = RARITIES[d.rarity] || { color: '#888', name: d.rarity };
+    const img = getSkinImage(d);
+    return `<div class="live-drop" style="border-color:${rarity.color}">
+      <img src="${img}" alt="" />
+      <div class="live-drop-info">
+        <div class="live-drop-user">${escapeHtml(d.username)}</div>
+        <div class="live-drop-name">${escapeHtml(d.name)}</div>
+        <div class="live-drop-price" style="color:${rarity.color}">${Number(d.price).toLocaleString('ru-RU')} 🪙</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ========== Chat ==========
+function startChat() {
+  const clearBtn = $('#chat-clear-btn');
+  if (clearBtn) clearBtn.style.display = state.user?.isAdmin ? 'block' : 'none';
+  loadChat(true);
+  stopChatPolling();
+  state.chatTimer = setInterval(() => loadChat(false), 2500);
+  const input = $('#chat-input');
+  if (input && !input._chatBound) {
+    input._chatBound = true;
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendChatMessage();
+    });
+  }
+}
+
+function stopChatPolling() {
+  if (state.chatTimer) {
+    clearInterval(state.chatTimer);
+    state.chatTimer = null;
+  }
+}
+
+async function loadChat(forceScroll) {
+  try {
+    const messages = await API.getChat();
+    renderChatMessages(messages, forceScroll);
+  } catch (err) {
+    // тихо при поллинге
+  }
+}
+
+function renderChatMessages(messages, forceScroll) {
+  const box = $('#chat-box');
+  if (!box) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = (messages || []).map(m => {
+    const mine = state.user && m.userId === state.user.id;
+    const time = m.created_at ? new Date(m.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
+    return `<div class="chat-msg ${mine ? 'mine' : ''}">
+      <div class="chat-meta"><span class="chat-user">${escapeHtml(m.username)}</span><span class="chat-time">${time}</span></div>
+      <div class="chat-text">${escapeHtml(m.text)}</div>
+    </div>`;
+  }).join('') || '<div class="upgrade-hint">Пока нет сообщений</div>';
+  if (forceScroll || atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function sendChatMessage() {
+  const input = $('#chat-input');
+  const text = (input?.value || '').trim();
+  if (!text) return;
+  try {
+    await API.sendChat(text);
+    input.value = '';
+    await loadChat(true);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function clearChatMessages() {
+  if (!confirm('Очистить весь чат?')) return;
+  try {
+    await API.clearChat();
+    await loadChat(true);
+    showToast('Чат очищен', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 // ========== Admin chances ==========

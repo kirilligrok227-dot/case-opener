@@ -4,7 +4,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const store = require('./db');
-const { getCase, rollSkin, getAllBaseSkins, findBaseSkin } = require('./gameData');
+const { getCase, rollSkin, getAllBaseSkins, findBaseSkin, WEAR_TIERS, STATTRAK_MULT } = require('./gameData');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -174,6 +174,7 @@ app.post('/api/admin/users/:id/upgrade-luck', auth, adminOnly, (req, res) => {
   });
 
   store.recordOpen(user.id, wonSkin.rarity, wonSkin.statTrak);
+  store.addDrop(user.username, wonSkin);
 
   const item = store.addInventoryItem(user.id, wonSkin);
   const updated = store.findUserById(user.id);
@@ -216,21 +217,90 @@ app.post('/api/sell-all', auth, (req, res) => {
 
 // ===== Upgrade =====
 app.get('/api/upgrade/targets', auth, (req, res) => {
-  const minPrice = Number(req.query.minPrice) || 0;
-  // Максимум x5 от цены скина — дешёвый не целится в нож
-  const MAX_MULT = 5;
-  const maxPrice = minPrice * MAX_MULT;
-  const skins = getAllBaseSkins()
-    .filter(s => s.price > minPrice && s.price <= maxPrice)
-    .sort((a, b) => a.price - b.price)
-    .map(s => ({
+  const inventoryId = Number(req.query.inventoryId) || 0;
+  const user = store.findUserById(req.user.id);
+  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+  const item = (user.inventory || []).find(i => i.id === inventoryId);
+  if (!item) return res.json([]);
+
+  const base = findBaseSkin(item.skin_id) || {
+    id: item.skin_id,
+    name: item.name.replace(/^StatTrak™\s*/i, ''),
+    weapon: item.weapon,
+    rarity: item.rarity,
+    price: item.price
+  };
+
+  const wearOrder = { bs: 0, ww: 1, ft: 2, mw: 3, fn: 4 };
+  const curWear = item.wear || 'ft';
+  const curWearIdx = wearOrder[curWear] != null ? wearOrder[curWear] : 2;
+  const isST = !!item.statTrak;
+
+  const targets = [];
+
+  // 1) Тот же скин, но лучше износ
+  for (const w of WEAR_TIERS) {
+    if ((wearOrder[w.id] || 0) <= curWearIdx) continue;
+    let price = Math.round(base.price * w.priceMult);
+    if (isST) price = Math.round(price * STATTRAK_MULT);
+    const name = isST ? `StatTrak™ ${base.name}` : base.name;
+    targets.push({
+      id: `${base.id}__wear_${w.id}${isST ? '_st' : ''}`,
+      baseId: base.id,
+      name,
+      weapon: base.weapon,
+      rarity: base.rarity,
+      price,
+      wear: w.id,
+      wearName: w.name,
+      statTrak: isST,
+      kind: 'wear'
+    });
+  }
+
+  // 2) Тот же скин + StatTrak (если ещё нет), тот же или лучше износ
+  if (!isST) {
+    for (const w of WEAR_TIERS) {
+      if ((wearOrder[w.id] || 0) < curWearIdx) continue; // не хуже текущего
+      const price = Math.round(base.price * w.priceMult * STATTRAK_MULT);
+      targets.push({
+        id: `${base.id}__st_${w.id}`,
+        baseId: base.id,
+        name: `StatTrak™ ${base.name}`,
+        weapon: base.weapon,
+        rarity: base.rarity,
+        price,
+        wear: w.id,
+        wearName: w.name,
+        statTrak: true,
+        kind: 'stattrak'
+      });
+    }
+  }
+
+  // 3) Другие скины дороже по базе (как раньше), износ FT без ST
+  const MAX_MULT = 8;
+  const maxPrice = base.price * MAX_MULT;
+  for (const s of getAllBaseSkins()) {
+    if (s.id === base.id) continue;
+    if (s.price <= base.price || s.price > maxPrice) continue;
+    targets.push({
       id: s.id,
+      baseId: s.id,
       name: s.name,
       weapon: s.weapon,
       rarity: s.rarity,
-      price: s.price
-    }));
-  res.json(skins);
+      price: s.price,
+      wear: 'ft',
+      wearName: 'После полевых испытаний',
+      statTrak: false,
+      kind: 'other'
+    });
+  }
+
+  targets.sort((a, b) => a.price - b.price);
+  res.json(targets);
 });
 
 app.post('/api/upgrade', auth, (req, res) => {
@@ -245,42 +315,88 @@ app.post('/api/upgrade', auth, (req, res) => {
   const item = (user.inventory || []).find(i => i.id === Number(inventoryId));
   if (!item) return res.status(404).json({ error: 'Предмет не найден в инвентаре' });
 
-  const target = findBaseSkin(targetSkinId);
+  // Собираем допустимые цели так же, как в GET
+  const base = findBaseSkin(item.skin_id) || {
+    id: item.skin_id,
+    name: String(item.name || '').replace(/^StatTrak™\s*/i, ''),
+    weapon: item.weapon,
+    rarity: item.rarity,
+    price: item.price
+  };
+  const wearOrder = { bs: 0, ww: 1, ft: 2, mw: 3, fn: 4 };
+  const curWearIdx = wearOrder[item.wear] != null ? wearOrder[item.wear] : 2;
+  const isST = !!item.statTrak;
+
+  let target = null;
+  const tid = String(targetSkinId);
+
+  // wear / stattrak virtual targets
+  if (tid.includes('__wear_') || tid.includes('__st_')) {
+    const st = tid.includes('_st') || tid.includes('__st_');
+    const wearId = (tid.match(/wear_([a-z]+)/) || tid.match(/__st_([a-z]+)/) || [])[1];
+    const w = WEAR_TIERS.find(x => x.id === wearId);
+    if (w) {
+      if (tid.includes('__wear_') && (wearOrder[w.id] || 0) <= curWearIdx) {
+        return res.status(400).json({ error: 'Нужен более хороший износ' });
+      }
+      if (tid.includes('__st_') && isST) {
+        return res.status(400).json({ error: 'Уже StatTrak' });
+      }
+      let price = Math.round(base.price * w.priceMult);
+      if (st || tid.includes('__st_')) price = Math.round(price * STATTRAK_MULT);
+      const wantST = st || tid.includes('__st_');
+      target = {
+        id: base.id,
+        name: wantST ? `StatTrak™ ${base.name}` : base.name,
+        weapon: base.weapon,
+        rarity: base.rarity,
+        price,
+        wear: w.id,
+        wearName: w.name,
+        statTrak: wantST
+      };
+    }
+  } else {
+    const cat = findBaseSkin(tid);
+    if (cat && cat.price > base.price) {
+      target = {
+        id: cat.id,
+        name: cat.name,
+        weapon: cat.weapon,
+        rarity: cat.rarity,
+        price: cat.price,
+        wear: 'ft',
+        wearName: 'После полевых испытаний',
+        statTrak: false
+      };
+    }
+  }
+
   if (!target) return res.status(400).json({ error: 'Цель не найдена' });
-
-  if (target.price <= item.price) {
-    return res.status(400).json({ error: 'Цель должна быть дороже вашего скина' });
+  if (target.price <= item.price && target.id === base.id && target.wear === item.wear && !!target.statTrak === isST) {
+    return res.status(400).json({ error: 'Цель не улучшает предмет' });
   }
 
-  const MAX_MULT = 5;
-  if (target.price > item.price * MAX_MULT) {
-    return res.status(400).json({ error: 'Слишком дорогая цель. Максимум x5 от цены вашего скина' });
-  }
-
-  // Шанс = цена вашего / цена цели * 100 * персональный множитель
   const luck = Number(user.upgradeLuck) > 0 ? Number(user.upgradeLuck) : 1;
-  let chance = (item.price / target.price) * 100 * luck;
+  let chance = (item.price / Math.max(target.price, 1)) * 100 * luck;
   if (chance > 95) chance = 95;
   if (chance < 1) chance = 1;
 
   const roll = Math.random() * 100;
   const success = roll < chance;
 
-  // Забираем исходный скин всегда
   store.removeInventoryItem(user.id, inventoryId);
 
   if (success) {
-    // Победитель получает цель (средний износ FT, без ST — честный апгрейд)
-    const wearName = 'После полевых испытаний';
     const newSkin = {
       id: target.id,
       name: target.name,
       weapon: target.weapon,
       rarity: target.rarity,
       price: target.price,
-      wear: 'ft',
-      wearName,
-      statTrak: false
+      wear: target.wear,
+      wearName: target.wearName,
+      statTrak: !!target.statTrak
     };
     const added = store.addInventoryItem(user.id, newSkin);
     const updated = store.findUserById(user.id);
@@ -431,6 +547,194 @@ app.post('/api/admin/chances', auth, adminOnly, (req, res) => {
 
 app.post('/api/admin/chances/reset', auth, adminOnly, (req, res) => {
   res.json(store.resetChances());
+});
+
+
+// ===== Chat =====
+app.get('/api/chat', auth, (req, res) => {
+  res.json(store.getMessages(80));
+});
+
+app.post('/api/chat', auth, (req, res) => {
+  const text = (req.body && req.body.text) || '';
+  const user = store.findUserById(req.user.id);
+  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+  const msg = store.addMessage(user.id, user.username, text);
+  if (!msg) return res.status(400).json({ error: 'Пустое сообщение (макс. 200 символов)' });
+  res.json(msg);
+});
+
+app.delete('/api/chat', auth, adminOnly, (req, res) => {
+  store.clearMessages();
+  res.json({ ok: true });
+});
+
+
+
+// ===== Leaderboard =====
+app.get('/api/leaderboard', auth, (req, res) => {
+  const users = store.getAllUsers().filter(u => !u.is_admin);
+  const rows = users.map(u => {
+    const inv = u.inventory || [];
+    const invValue = inv.reduce((sum, i) => sum + (Number(i.price) || 0), 0);
+    return {
+      id: u.id,
+      username: u.username,
+      balance: u.balance || 0,
+      invValue,
+      invCount: inv.length,
+      opened: u.opened_count || 0,
+      totalWealth: (u.balance || 0) + invValue
+    };
+  });
+
+  const byWealth = [...rows].sort((a, b) => b.totalWealth - a.totalWealth).slice(0, 20);
+  const byOpens = [...rows].sort((a, b) => b.opened - a.opened).slice(0, 20);
+  const byInv = [...rows].sort((a, b) => b.invValue - a.invValue).slice(0, 20);
+
+  res.json({ byWealth, byOpens, byInv });
+});
+
+// ===== Gift & Trades =====
+app.get('/api/trade/user/:username', auth, (req, res) => {
+  const user = store.findUserByUsername(req.params.username);
+  if (!user) return res.status(404).json({ error: 'Игрок не найден' });
+  if (user.id === req.user.id) return res.status(400).json({ error: 'Нельзя трейдить с собой' });
+  res.json({
+    id: user.id,
+    username: user.username,
+    inventory: user.inventory || []
+  });
+});
+
+app.post('/api/gift', auth, (req, res) => {
+  const { inventoryId, toUsername } = req.body || {};
+  if (!inventoryId || !toUsername) {
+    return res.status(400).json({ error: 'Укажите предмет и игрока' });
+  }
+  const toUser = store.findUserByUsername(String(toUsername).trim());
+  if (!toUser) return res.status(404).json({ error: 'Игрок не найден' });
+  if (toUser.id === req.user.id) return res.status(400).json({ error: 'Нельзя подарить себе' });
+
+  const item = store.takeItem(req.user.id, inventoryId);
+  if (!item) return res.status(404).json({ error: 'Предмет не найден' });
+
+  const given = store.giveItem(toUser.id, item);
+  const me = store.findUserById(req.user.id);
+  res.json({ ok: true, given, inventory: me.inventory, balance: me.balance });
+});
+
+app.get('/api/trades', auth, (req, res) => {
+  const list = store.getTradesForUser(req.user.id);
+  // дополняем предметами
+  const enriched = list.map(t => {
+    const from = store.findUserById(t.fromId);
+    const to = store.findUserById(t.toId);
+    const offerItems = (from?.inventory || []).filter(i => t.offerIds.includes(i.id));
+    const requestItems = (to?.inventory || []).filter(i => t.requestIds.includes(i.id));
+    // если предметов уже нет — помечаем
+    return {
+      ...t,
+      offerItems,
+      requestItems,
+      offerMissing: t.offerIds.length - offerItems.length,
+      requestMissing: t.requestIds.length - requestItems.length
+    };
+  });
+  res.json(enriched);
+});
+
+app.post('/api/trades', auth, (req, res) => {
+  const { toUsername, offerIds, requestIds } = req.body || {};
+  if (!toUsername || !Array.isArray(offerIds) || offerIds.length === 0) {
+    return res.status(400).json({ error: 'Выберите игрока и свои предметы' });
+  }
+  const toUser = store.findUserByUsername(String(toUsername).trim());
+  if (!toUser) return res.status(404).json({ error: 'Игрок не найден' });
+  if (toUser.id === req.user.id) return res.status(400).json({ error: 'Нельзя трейдить с собой' });
+
+  const me = store.findUserById(req.user.id);
+  const myIds = offerIds.map(Number);
+  const theirIds = (requestIds || []).map(Number);
+
+  for (const id of myIds) {
+    if (!(me.inventory || []).some(i => i.id === id)) {
+      return res.status(400).json({ error: 'У вас нет одного из предметов' });
+    }
+  }
+  for (const id of theirIds) {
+    if (!(toUser.inventory || []).some(i => i.id === id)) {
+      return res.status(400).json({ error: 'У игрока нет одного из запрошенных предметов' });
+    }
+  }
+  if (myIds.length > 8 || theirIds.length > 8) {
+    return res.status(400).json({ error: 'Максимум 8 предметов с каждой стороны' });
+  }
+
+  const trade = store.createTrade({
+    fromId: me.id,
+    fromUsername: me.username,
+    toId: toUser.id,
+    toUsername: toUser.username,
+    offerIds: myIds,
+    requestIds: theirIds
+  });
+  res.json(trade);
+});
+
+app.post('/api/trades/:id/accept', auth, (req, res) => {
+  const trade = store.findTrade(req.params.id);
+  if (!trade || trade.status !== 'pending') {
+    return res.status(404).json({ error: 'Трейд не найден' });
+  }
+  if (trade.toId !== req.user.id) {
+    return res.status(403).json({ error: 'Принять может только получатель' });
+  }
+
+  const from = store.findUserById(trade.fromId);
+  const to = store.findUserById(trade.toId);
+  if (!from || !to) return res.status(400).json({ error: 'Игрок не найден' });
+
+  // Проверка что все предметы на месте
+  for (const id of trade.offerIds) {
+    if (!(from.inventory || []).some(i => i.id === id)) {
+      store.updateTrade(trade.id, { status: 'cancelled' });
+      return res.status(400).json({ error: 'У отправителя уже нет предметов — трейд отменён' });
+    }
+  }
+  for (const id of trade.requestIds) {
+    if (!(to.inventory || []).some(i => i.id === id)) {
+      store.updateTrade(trade.id, { status: 'cancelled' });
+      return res.status(400).json({ error: 'У вас уже нет нужных предметов — трейд отменён' });
+    }
+  }
+
+  const offered = trade.offerIds.map(id => store.takeItem(from.id, id)).filter(Boolean);
+  const requested = trade.requestIds.map(id => store.takeItem(to.id, id)).filter(Boolean);
+
+  for (const it of offered) store.giveItem(to.id, it);
+  for (const it of requested) store.giveItem(from.id, it);
+
+  store.updateTrade(trade.id, { status: 'accepted', finished_at: new Date().toISOString() });
+  const me = store.findUserById(req.user.id);
+  res.json({ ok: true, inventory: me.inventory });
+});
+
+app.post('/api/trades/:id/decline', auth, (req, res) => {
+  const trade = store.findTrade(req.params.id);
+  if (!trade || trade.status !== 'pending') {
+    return res.status(404).json({ error: 'Трейд не найден' });
+  }
+  if (trade.toId !== req.user.id && trade.fromId !== req.user.id) {
+    return res.status(403).json({ error: 'Нет доступа' });
+  }
+  store.updateTrade(trade.id, { status: 'declined', finished_at: new Date().toISOString() });
+  res.json({ ok: true });
+});
+
+
+app.get('/api/drops', (req, res) => {
+  res.json(store.getRecentDrops(25));
 });
 
 app.get('*', (req, res) => {

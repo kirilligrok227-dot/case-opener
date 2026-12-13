@@ -12,65 +12,74 @@ const RARITY_META = {
 
 const STATTRAK_MULT = 2.5;
 
+// Тиры износа для апгрейда (от худшего к лучшему)
+const WEAR_TIERS = [
+  { id: 'bs', name: 'Закалённое в боях', priceMult: 0.55 },
+  { id: 'ww', name: 'Поношенное', priceMult: 0.75 },
+  { id: 'ft', name: 'После полевых испытаний', priceMult: 1.00 },
+  { id: 'mw', name: 'Немного поношенное', priceMult: 1.20 },
+  { id: 'fn', name: 'Прямо с завода', priceMult: 1.45 }
+];
+
 const CASES = [
   {
     id: "starter",
     name: "Starter Case",
-    price: 250,
-    keyPrice: 150,
+    price: 150,
+    keyPrice: 50,
     skins: [
-      { id: "s1", name: "P250 | Sand Dune",           weapon: "P250",   rarity: "milspec",   price: 15  },
-      { id: "s2", name: "MP9 | Storm",                weapon: "MP9",    rarity: "milspec",   price: 18  },
-      { id: "s3", name: "Nova | Sand Dune",           weapon: "Nova",   rarity: "milspec",   price: 12  },
-      { id: "s4", name: "UMP-45 | Urban DDPAT",       weapon: "UMP-45", rarity: "milspec",   price: 20  },
-      { id: "s5", name: "MAG-7 | Storm",              weapon: "MAG-7",  rarity: "milspec",   price: 14  },
-      { id: "s6", name: "Glock-18 | Groundwater",     weapon: "Glock",  rarity: "restricted",price: 85  },
-      { id: "s7", name: "Five-SeveN | Forest Night",  weapon: "Five-SeveN", rarity: "restricted", price: 95 },
-      { id: "s8", name: "Tec-9 | Groundwater",        weapon: "Tec-9",  rarity: "restricted",price: 78  },
-      { id: "s9", name: "AK-47 | Elite Build",        weapon: "AK-47",  rarity: "classified",price: 320 },
-      { id: "s10",name: "AWP | Safari Mesh",          weapon: "AWP",    rarity: "classified",price: 410 },
-      { id: "s11",name: "M4A4 | Desert Storm",        weapon: "M4A4",   rarity: "covert",    price: 980 },
-      { id: "s12",name: "★ Karambit | Blue Steel",    weapon: "Knife",  rarity: "special",   price: 12500 }
+      { id: "s1", name: "P250 | Sand Dune",           weapon: "P250",   rarity: "milspec",   price: 110  },
+      { id: "s2", name: "MP9 | Storm",                weapon: "MP9",    rarity: "milspec",   price: 120  },
+      { id: "s3", name: "Nova | Sand Dune",           weapon: "Nova",   rarity: "milspec",   price: 100  },
+      { id: "s4", name: "UMP-45 | Urban DDPAT",       weapon: "UMP-45", rarity: "milspec",   price: 125  },
+      { id: "s5", name: "MAG-7 | Storm",              weapon: "MAG-7",  rarity: "milspec",   price: 105  },
+      { id: "s6", name: "Glock-18 | Groundwater",     weapon: "Glock",  rarity: "restricted",price: 260  },
+      { id: "s7", name: "Five-SeveN | Forest Night",  weapon: "Five-SeveN", rarity: "restricted", price: 280 },
+      { id: "s8", name: "Tec-9 | Groundwater",        weapon: "Tec-9",  rarity: "restricted",price: 250  },
+      { id: "s9", name: "AK-47 | Elite Build",        weapon: "AK-47",  rarity: "classified",price: 650 },
+      { id: "s10",name: "AWP | Safari Mesh",          weapon: "AWP",    rarity: "classified",price: 720 },
+      { id: "s11",name: "M4A4 | Desert Storm",        weapon: "M4A4",   rarity: "covert",    price: 1600 },
+      { id: "s12",name: "★ Karambit | Blue Steel",    weapon: "Knife",  rarity: "special",   price: 9000 }
     ]
   },
   {
     id: "classic",
     name: "Classic Case",
-    price: 650,
-    keyPrice: 250,
+    price: 350,
+    keyPrice: 100,
     skins: [
-      { id: "c1", name: "USP-S | Forest Leaves",      weapon: "USP-S",  rarity: "milspec",   price: 28  },
-      { id: "c2", name: "P2000 | Granite Marble",     weapon: "P2000",  rarity: "milspec",   price: 32  },
-      { id: "c3", name: "MP7 | Forest DDPAT",         weapon: "MP7",    rarity: "milspec",   price: 25  },
-      { id: "c4", name: "XM1014 | Blue Spruce",       weapon: "XM1014", rarity: "milspec",   price: 22  },
-      { id: "c5", name: "MAC-10 | Candy Apple",       weapon: "MAC-10", rarity: "milspec",   price: 35  },
-      { id: "c6", name: "Galil AR | Sage",            weapon: "Galil",  rarity: "restricted",price: 110 },
-      { id: "c7", name: "FAMAS | Colony",             weapon: "FAMAS",  rarity: "restricted",price: 125 },
-      { id: "c8", name: "P90 | Sand Spray",           weapon: "P90",    rarity: "restricted",price: 98  },
-      { id: "c9", name: "AK-47 | Blue Laminate",      weapon: "AK-47",  rarity: "classified",price: 540 },
-      { id: "c10",name: "M4A1-S | Boreal Forest",     weapon: "M4A1-S", rarity: "classified",price: 480 },
-      { id: "c11",name: "AWP | Pink DDPAT",           weapon: "AWP",    rarity: "covert",    price: 1850 },
-      { id: "c12",name: "★ Bayonet | Safari Mesh",    weapon: "Knife",  rarity: "special",   price: 8900 }
+      { id: "c1", name: "USP-S | Forest Leaves",      weapon: "USP-S",  rarity: "milspec",   price: 220  },
+      { id: "c2", name: "P2000 | Granite Marble",     weapon: "P2000",  rarity: "milspec",   price: 240  },
+      { id: "c3", name: "MP7 | Forest DDPAT",         weapon: "MP7",    rarity: "milspec",   price: 210  },
+      { id: "c4", name: "XM1014 | Blue Spruce",       weapon: "XM1014", rarity: "milspec",   price: 200  },
+      { id: "c5", name: "MAC-10 | Candy Apple",       weapon: "MAC-10", rarity: "milspec",   price: 250  },
+      { id: "c6", name: "Galil AR | Sage",            weapon: "Galil",  rarity: "restricted",price: 480 },
+      { id: "c7", name: "FAMAS | Colony",             weapon: "FAMAS",  rarity: "restricted",price: 520 },
+      { id: "c8", name: "P90 | Sand Spray",           weapon: "P90",    rarity: "restricted",price: 450  },
+      { id: "c9", name: "AK-47 | Blue Laminate",      weapon: "AK-47",  rarity: "classified",price: 1100 },
+      { id: "c10",name: "M4A1-S | Boreal Forest",     weapon: "M4A1-S", rarity: "classified",price: 1000 },
+      { id: "c11",name: "AWP | Pink DDPAT",           weapon: "AWP",    rarity: "covert",    price: 3200 },
+      { id: "c12",name: "★ Bayonet | Safari Mesh",    weapon: "Knife",  rarity: "special",   price: 12000 }
     ]
   },
   {
     id: "premium",
     name: "Premium Case",
-    price: 1200,
-    keyPrice: 400,
+    price: 700,
+    keyPrice: 200,
     skins: [
-      { id: "p1", name: "Desert Eagle | Mudder",      weapon: "Deagle", rarity: "milspec",   price: 45  },
-      { id: "p2", name: "CZ75-Auto | Green Plaid",    weapon: "CZ75",   rarity: "milspec",   price: 38  },
-      { id: "p3", name: "SG 553 | Waves Perforated",  weapon: "SG553",  rarity: "milspec",   price: 42  },
-      { id: "p4", name: "AUG | Contractor",           weapon: "AUG",    rarity: "milspec",   price: 40  },
-      { id: "p5", name: "SSG 08 | Blue Spruce",       weapon: "SSG 08", rarity: "milspec",   price: 36  },
-      { id: "p6", name: "AK-47 | Safari Mesh",        weapon: "AK-47",  rarity: "restricted",price: 185 },
-      { id: "p7", name: "M4A4 | Urban DDPAT",         weapon: "M4A4",   rarity: "restricted",price: 210 },
-      { id: "p8", name: "AWP | Safari Mesh",          weapon: "AWP",    rarity: "restricted",price: 240 },
-      { id: "p9", name: "AK-47 | Redline",            weapon: "AK-47",  rarity: "classified",price: 1250 },
-      { id: "p10",name: "M4A1-S | Nitro",             weapon: "M4A1-S", rarity: "classified",price: 980 },
-      { id: "p11",name: "AWP | Asiimov",              weapon: "AWP",    rarity: "covert",    price: 4200 },
-      { id: "p12",name: "★ Karambit | Doppler",       weapon: "Knife",  rarity: "special",   price: 28500 }
+      { id: "p1", name: "Desert Eagle | Mudder",      weapon: "Deagle", rarity: "milspec",   price: 380  },
+      { id: "p2", name: "CZ75-Auto | Green Plaid",    weapon: "CZ75",   rarity: "milspec",   price: 360  },
+      { id: "p3", name: "SG 553 | Waves Perforated",  weapon: "SG553",  rarity: "milspec",   price: 370  },
+      { id: "p4", name: "AUG | Contractor",           weapon: "AUG",    rarity: "milspec",   price: 365  },
+      { id: "p5", name: "SSG 08 | Blue Spruce",       weapon: "SSG 08", rarity: "milspec",   price: 350  },
+      { id: "p6", name: "AK-47 | Safari Mesh",        weapon: "AK-47",  rarity: "restricted",price: 900 },
+      { id: "p7", name: "M4A4 | Urban DDPAT",         weapon: "M4A4",   rarity: "restricted",price: 950 },
+      { id: "p8", name: "AWP | Safari Mesh",          weapon: "AWP",    rarity: "restricted",price: 1000 },
+      { id: "p9", name: "AK-47 | Redline",            weapon: "AK-47",  rarity: "classified",price: 2200 },
+      { id: "p10",name: "M4A1-S | Nitro",             weapon: "M4A1-S", rarity: "classified",price: 2000 },
+      { id: "p11",name: "AWP | Asiimov",              weapon: "AWP",    rarity: "covert",    price: 5500 },
+      { id: "p12",name: "★ Karambit | Doppler",       weapon: "Knife",  rarity: "special",   price: 18000 }
     ]
   }
 ];
@@ -128,6 +137,14 @@ function rollSkin(caseData, personalChances) {
   };
 }
 
+// Доп. скины только для апгрейда (чтобы был путь нож → нож дороже)
+const EXTRA_SKINS = [
+  { id: "k13", name: "★ Flip Knife | Doppler", weapon: "Knife", rarity: "special", price: 15000 },
+  { id: "k14", name: "★ Butterfly | Fade", weapon: "Knife", rarity: "special", price: 22000 },
+  { id: "k15", name: "★ Karambit | Fade", weapon: "Knife", rarity: "special", price: 28000 },
+  { id: "k16", name: "★ M9 Bayonet | Doppler", weapon: "Knife", rarity: "special", price: 32000 }
+];
+
 function getCase(caseId) {
   return CASES.find(c => c.id === caseId) || null;
 }
@@ -139,6 +156,9 @@ function getAllBaseSkins() {
       if (!map.has(s.id)) map.set(s.id, { ...s });
     }
   }
+  for (const s of EXTRA_SKINS) {
+    if (!map.has(s.id)) map.set(s.id, { ...s });
+  }
   return Array.from(map.values());
 }
 
@@ -147,4 +167,4 @@ function findBaseSkin(skinId) {
   return getAllBaseSkins().find(s => s.id === skinId) || null;
 }
 
-module.exports = { CASES, RARITY_META, rollSkin, getCase, getAllBaseSkins, findBaseSkin };
+module.exports = { CASES, RARITY_META, rollSkin, getCase, getAllBaseSkins, findBaseSkin, WEAR_TIERS, STATTRAK_MULT };

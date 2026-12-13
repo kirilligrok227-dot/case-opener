@@ -49,6 +49,11 @@ function load() {
       users: [],
       nextUserId: 1,
       nextInvId: 1,
+      nextMsgId: 1,
+      messages: [],
+      recentDrops: [],
+      trades: [],
+      nextTradeId: 1,
       chances: { ...DEFAULT_CHANCES },
       wearChances: DEFAULT_WEAR.map(w => ({ ...w })),
       globalStats: { totalOpens: 0, ...emptyRarityStats() }
@@ -74,6 +79,11 @@ function load() {
   if (!data.chances) data.chances = { ...DEFAULT_CHANCES };
   if (!data.wearChances) data.wearChances = DEFAULT_WEAR.map(w => ({ ...w }));
   if (!data.globalStats) data.globalStats = { totalOpens: 0, ...emptyRarityStats() };
+  if (!data.messages) data.messages = [];
+  if (!data.recentDrops) data.recentDrops = [];
+  if (!data.trades) data.trades = [];
+  if (!data.nextTradeId) data.nextTradeId = 1;
+  if (!data.nextMsgId) data.nextMsgId = 1;
   data.users.forEach(u => {
     if (!u.stats) u.stats = emptyRarityStats();
   });
@@ -104,6 +114,10 @@ const store = {
     return db.users.find(u => u.username === username) || null;
   },
 
+  getAllUsers() {
+    return db.users.map(u => ({ ...u }));
+  },
+
   findUserById(id) {
     return db.users.find(u => u.id === Number(id)) || null;
   },
@@ -114,7 +128,7 @@ const store = {
       username,
       password_hash: passwordHash,
       is_admin: false,
-      balance: 10000,
+      balance: 15000,
       opened_count: 0,
       stats: emptyRarityStats(),
       inventory: [],
@@ -234,6 +248,119 @@ const store = {
     db.wearChances = DEFAULT_WEAR.map(w => ({ ...w }));
     save(db);
     return { chances: this.getChances(), wearChances: this.getWearChances() };
+  },
+
+  getMessages(limit = 50) {
+    const list = db.messages || [];
+    return list.slice(-limit);
+  },
+
+  addMessage(userId, username, text) {
+    if (!db.messages) db.messages = [];
+    if (!db.nextMsgId) db.nextMsgId = 1;
+    const clean = String(text || '').trim().slice(0, 200);
+    if (!clean) return null;
+    const msg = {
+      id: db.nextMsgId++,
+      userId,
+      username,
+      text: clean,
+      created_at: new Date().toISOString()
+    };
+    db.messages.push(msg);
+    if (db.messages.length > 200) db.messages = db.messages.slice(-200);
+    save(db);
+    return msg;
+  },
+
+  clearMessages() {
+    db.messages = [];
+    save(db);
+  },
+
+  addDrop(username, skin) {
+    if (!db.recentDrops) db.recentDrops = [];
+    const drop = {
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      username,
+      name: skin.name,
+      weapon: skin.weapon,
+      rarity: skin.rarity,
+      price: skin.price,
+      wearName: skin.wearName || '',
+      statTrak: !!skin.statTrak,
+      created_at: new Date().toISOString()
+    };
+    db.recentDrops.unshift(drop);
+    if (db.recentDrops.length > 40) db.recentDrops = db.recentDrops.slice(0, 40);
+    save(db);
+    return drop;
+  },
+
+  getRecentDrops(limit = 20) {
+    return (db.recentDrops || []).slice(0, limit);
+  },
+
+  // Забрать предмет без удаления записи цены и т.д.
+  takeItem(userId, itemId) {
+    const user = this.findUserById(userId);
+    if (!user) return null;
+    const idx = user.inventory.findIndex(i => i.id === Number(itemId));
+    if (idx === -1) return null;
+    const [item] = user.inventory.splice(idx, 1);
+    save(db);
+    return item;
+  },
+
+  giveItem(userId, item) {
+    const user = this.findUserById(userId);
+    if (!user) return null;
+    const copy = {
+      ...item,
+      id: db.nextInvId++,
+      obtained_at: new Date().toISOString()
+    };
+    user.inventory.push(copy);
+    save(db);
+    return copy;
+  },
+
+  createTrade({ fromId, fromUsername, toId, toUsername, offerIds, requestIds }) {
+    if (!db.trades) db.trades = [];
+    if (!db.nextTradeId) db.nextTradeId = 1;
+    const trade = {
+      id: db.nextTradeId++,
+      fromId,
+      fromUsername,
+      toId,
+      toUsername,
+      offerIds: offerIds.map(Number),
+      requestIds: (requestIds || []).map(Number),
+      status: 'pending',
+      created_at: new Date().toISOString()
+    };
+    db.trades.push(trade);
+    save(db);
+    return trade;
+  },
+
+  getTradesForUser(userId) {
+    const uid = Number(userId);
+    return (db.trades || [])
+      .filter(t => t.status === 'pending' && (t.fromId === uid || t.toId === uid))
+      .sort((a, b) => b.id - a.id);
+  },
+
+  findTrade(id) {
+    return (db.trades || []).find(t => t.id === Number(id)) || null;
+  },
+
+  updateTrade(id, patch) {
+    const t = this.findTrade(id);
+    if (!t) return null;
+    Object.assign(t, patch);
+    save(db);
+    return t;
   }
 };
 
