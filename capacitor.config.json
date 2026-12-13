@@ -1,0 +1,17 @@
+{
+  "appId": "com.caseopener.app",
+  "appName": "Case Opener",
+  "webDir": ".",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#0b0e14"
+    }
+  }
+}

@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Case Opener</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <style>
+    /* Auth screen */
+    #auth-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 24px;
+      background: radial-gradient(ellipse at top, rgba(91,156,255,0.08), transparent 50%), #0b0e14;
+    }
+    .auth-box {
+      width: 100%;
+      max-width: 360px;
+      background: rgba(18, 22, 34, 0.95);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 22px;
+      padding: 30px 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5), 0 0 0 1px rgba(91,156,255,0.08);
+      backdrop-filter: blur(20px);
+    }
+    .auth-logo {
+      text-align: center;
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      margin-bottom: 24px;
+      text-transform: uppercase;
+    }
+    .auth-logo span {
+      background: linear-gradient(135deg, #5b9cff, #8b5cf6);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .auth-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .auth-tab {
+      flex: 1;
+      padding: 10px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .auth-tab.active {
+      background: var(--accent-dim);
+      color: var(--accent);
+      border-color: rgba(91,156,255,0.3);
+    }
+    .auth-input {
+      width: 100%;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+    }
+    .auth-input:focus {
+      border-color: var(--accent);
+    }
+    #auth-error {
+      color: var(--danger);
+      font-size: 13px;
+      min-height: 20px;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+    .header-user {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .header-user .name {
+      font-size: 13px;
+      color: var(--text-muted);
+      max-width: 80px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .logout-btn {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ========== AUTH ========== -->
+  <div id="auth-screen">
+    <div class="auth-box">
+      <div class="auth-logo">CASE<span>OPENER</span></div>
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-mode="login">Вход</button>
+        <button class="auth-tab" data-mode="register">Регистрация</button>
+      </div>
+      <div id="auth-error"></div>
+
+      <form id="login-form">
+        <input class="auth-input" id="login-username" placeholder="Логин" autocomplete="username" required />
+        <input class="auth-input" id="login-password" type="password" placeholder="Пароль" autocomplete="current-password" required />
+        <button type="submit" class="btn btn-primary">Войти</button>
+      </form>
+
+      <form id="register-form" style="display:none">
+        <input class="auth-input" id="reg-username" placeholder="Логин (3-20 символов)" autocomplete="username" required />
+        <input class="auth-input" id="reg-password" type="password" placeholder="Пароль (мин. 4 символа)" autocomplete="new-password" required />
+        <button type="submit" class="btn btn-primary">Зарегистрироваться</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========== APP ========== -->
+  <div id="app-screen" class="app" style="display:none">
+    <header class="header">
+      <div class="logo">CASE<span>OPENER</span></div>
+      <div class="header-user">
+        <span class="name" id="header-username"></span>
+        <div class="balance">
+          <span class="coin">🪙</span>
+          <span id="balance-value">0</span>
+        </div>
+        <button class="logout-btn" id="sound-btn" onclick="toggleSound()" title="Звук">🔊</button>
+        <button class="logout-btn" onclick="logout()">Выйти</button>
+      </div>
+    </header>
+
+    <nav class="nav">
+      <button class="nav-btn active" data-section="cases">Кейсы</button>
+      <button class="nav-btn" data-section="inventory">Инвентарь</button>
+      <button class="nav-btn" data-section="upgrade">Апгрейд</button>
+      <button class="nav-btn" data-section="stats">Статистика</button>
+      <button class="nav-btn" data-section="admin" style="display:none">Админ</button>
+    </nav>
+
+    
+    <div id="daily-banner" style="display:none;align-items:center;justify-content:space-between;gap:12px;margin:12px 14px 0;padding:14px 16px;background:linear-gradient(135deg,rgba(240,180,41,0.18),rgba(91,156,255,0.12));border:1px solid rgba(240,180,41,0.4);border-radius:16px;box-shadow:0 8px 24px rgba(240,180,41,0.12)">
+      <div>
+        <div style="font-weight:700;font-size:14px">🎁 Ежедневный подарок</div>
+        <div style="font-size:12px;color:var(--text-muted)">+1000 монет · обновление в 00:00 МСК</div>
+      </div>
+      <button class="btn btn-gold" style="width:auto;padding:10px 16px;font-size:13px" onclick="claimDaily()">Забрать</button>
+    </div>
+
+    <main class="content">
+      <section id="section-cases" class="section active">
+        <div class="cases-grid" id="cases-list"></div>
+      </section>
+
+      <section id="section-open" class="section">
+        <div class="open-screen">
+          <div class="selected-case">
+            <div class="case-icon" id="open-case-icon"></div>
+            <div class="case-name" id="open-case-name" style="font-size:20px;font-weight:700;margin-bottom:6px"></div>
+            <div id="open-case-price" style="color:var(--text-muted);font-size:13px"></div>
+          </div>
+          <div id="reel-container" class="reel-container" style="display:none">
+            <div class="reel-pointer"></div>
+            <div class="reel" id="reel"></div>
+          </div>
+          <div id="result-area" style="display:none"></div>
+          <button class="btn btn-primary" id="open-btn" onclick="openCase()" style="margin-top:20px">Открыть кейс</button>
+          <button class="btn btn-secondary" onclick="backToCases()" style="margin-top:12px">← Назад</button>
+        </div>
+      </section>
+
+      
+      <section id="section-upgrade" class="section">
+        <h2 class="section-title">Апгрейд</h2>
+        <p style="color:var(--text-muted);font-size:13px;margin-bottom:14px">
+          Выбери свой скин и более дорогую цель. Шанс = цена твоего / цена цели.
+          При победе получаешь цель, при проигрыше теряешь свой скин.
+        </p>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">1. Твой скин</div>
+          <div id="upgrade-my-list" class="upgrade-list-wrap"></div>
+        </div>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">2. Цель (дороже)</div>
+          <div id="upgrade-target-list" class="upgrade-list-wrap">
+            <p style="color:var(--text-muted);font-size:13px">Сначала выбери свой скин</p>
+          </div>
+        </div>
+
+        <div class="odds-card" style="margin-bottom:14px;text-align:center" id="upgrade-chance-box">
+          <div style="font-size:13px;color:var(--text-muted)">Шанс успеха</div>
+          <div id="upgrade-chance" style="font-size:28px;font-weight:800;color:var(--gold)">—</div>
+        </div>
+
+        <button class="btn btn-primary" id="upgrade-btn" onclick="doUpgrade()" disabled>Апгрейд</button>
+        <div id="upgrade-anim" class="upgrade-anim" style="display:none">
+          <div class="upgrade-track">
+            <div class="upgrade-zone-win" id="upgrade-zone-win"></div>
+            <div class="upgrade-zone-lose" id="upgrade-zone-lose"></div>
+            <div class="upgrade-marker" id="upgrade-marker"></div>
+          </div>
+          <div class="upgrade-anim-label" id="upgrade-anim-label">Крутим...</div>
+        </div>
+        <div id="upgrade-result" style="margin-top:16px;display:none"></div>
+      </section>
+
+      <section id="section-inventory" class="section">
+        <div class="inventory-header">
+          <h2>Мой инвентарь</h2>
+          <button class="btn btn-secondary" style="width:auto;padding:8px 14px;font-size:13px" onclick="sellAll()">Продать всё</button>
+        </div>
+        <div id="inventory-list"></div>
+      </section>
+
+      <section id="section-stats" class="section">
+        <h2 class="section-title">Статистика</h2>
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-value" id="stat-opened">0</div>
+            <div class="stat-label">Открыто</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" id="stat-items">0</div>
+            <div class="stat-label">Скинов</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" id="stat-value">0</div>
+            <div class="stat-label">Стоимость</div>
+          </div>
+        </div>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Мои дропы</div>
+          <div class="odds-row"><span><span class="dot" style="background:#4b69ff"></span>Mil-Spec</span><span id="my-milspec">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#8847ff"></span>Restricted</span><span id="my-restricted">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#d32ce6"></span>Classified</span><span id="my-classified">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#eb4b4b"></span>Covert</span><span id="my-covert">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#e4ae39"></span>★ Rare Special</span><span id="my-special">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#e89b3c"></span>StatTrak™</span><span id="my-stattrak">0</span></div>
+        </div>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Всего на сервере</div>
+          <div class="odds-row"><span>Всего открытий</span><span id="global-total">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#4b69ff"></span>Mil-Spec</span><span id="g-milspec">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#8847ff"></span>Restricted</span><span id="g-restricted">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#d32ce6"></span>Classified</span><span id="g-classified">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#eb4b4b"></span>Covert</span><span id="g-covert">0</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#e4ae39"></span>★ Rare Special</span><span id="g-special">0</span></div>
+        </div>
+
+        <div class="odds-card">
+          <div class="title">Текущие шансы</div>
+          <div class="odds-row"><span><span class="dot" style="background:#4b69ff"></span>Mil-Spec</span><span id="ch-milspec">—</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#8847ff"></span>Restricted</span><span id="ch-restricted">—</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#d32ce6"></span>Classified</span><span id="ch-classified">—</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#eb4b4b"></span>Covert</span><span id="ch-covert">—</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#e4ae39"></span>★ Rare Special</span><span id="ch-special">—</span></div>
+          <div class="odds-row"><span><span class="dot" style="background:#e89b3c"></span>StatTrak™</span><span id="ch-stattrak">—</span></div>
+        </div>
+      </section>
+
+      <!-- Admin list -->
+      <section id="section-admin" class="section">
+        <h2 class="section-title">Админ</h2>
+        <button class="btn btn-secondary" style="margin-bottom:16px" onclick="adminOpenChances()">⚙️ Настроить шансы</button>
+        <h3 style="font-size:15px;margin-bottom:12px">Пользователи</h3>
+        <div id="admin-users-list"></div>
+      </section>
+
+      
+      <!-- Admin chances -->
+      <section id="section-admin-chances" class="section">
+        <button class="btn btn-secondary" style="width:auto;margin-bottom:16px;padding:8px 14px" onclick="backToAdmin()">← Назад</button>
+        <h2 class="section-title">Шансы выпадения</h2>
+        <p style="color:var(--text-muted);font-size:13px;margin-bottom:14px">Сумма редкостей должна быть около 100%. StatTrak — отдельно (0–100%).</p>
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Редкости (%)</div>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px">
+              <span style="color:#4b69ff">Mil-Spec</span>
+              <input class="auth-input" id="edit-milspec" type="number" step="0.01" min="0" max="100" style="width:100px;margin:0;padding:8px" />
+            </label>
+            <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px">
+              <span style="color:#8847ff">Restricted</span>
+              <input class="auth-input" id="edit-restricted" type="number" step="0.01" min="0" max="100" style="width:100px;margin:0;padding:8px" />
+            </label>
+            <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px">
+              <span style="color:#d32ce6">Classified</span>
+              <input class="auth-input" id="edit-classified" type="number" step="0.01" min="0" max="100" style="width:100px;margin:0;padding:8px" />
+            </label>
+            <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px">
+              <span style="color:#eb4b4b">Covert</span>
+              <input class="auth-input" id="edit-covert" type="number" step="0.01" min="0" max="100" style="width:100px;margin:0;padding:8px" />
+            </label>
+            <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px">
+              <span style="color:#e4ae39">★ Rare Special</span>
+              <input class="auth-input" id="edit-special" type="number" step="0.01" min="0" max="100" style="width:100px;margin:0;padding:8px" />
+            </label>
+            <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px">
+              <span style="color:#e89b3c">StatTrak™ %</span>
+              <input class="auth-input" id="edit-stattrak" type="number" step="0.1" min="0" max="100" style="width:100px;margin:0;padding:8px" />
+            </label>
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="adminSaveChances()" style="margin-bottom:10px">Сохранить шансы</button>
+        <button class="btn btn-secondary" onclick="adminResetChances()">Сбросить к CS2</button>
+      </section>
+
+      <!-- Admin user detail -->
+      <section id="section-admin-user" class="section">
+        <button class="btn btn-secondary" style="width:auto;margin-bottom:16px;padding:8px 14px" onclick="backToAdmin()">← Назад</button>
+        <h2 class="section-title" id="admin-user-title">User</h2>
+        <p id="admin-user-info" style="color:var(--text-muted);font-size:13px;margin-bottom:16px"></p>
+
+        <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:16px">
+          <div style="font-size:13px;color:var(--text-muted);margin-bottom:8px">Баланс</div>
+          <div style="display:flex;gap:10px">
+            <input class="auth-input" id="admin-user-balance" type="number" style="margin:0;flex:1" />
+            <button class="btn btn-primary" style="width:auto;padding:12px 18px" onclick="adminSaveBalance()">Сохранить</button>
+          </div>
+        </div>
+
+        <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:16px">
+          <div style="font-size:13px;color:var(--text-muted);margin-bottom:8px">Персональные шансы</div>
+          <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:13px">
+            <input type="checkbox" id="admin-pc-enabled" onchange="adminTogglePersonalChances()" />
+            Включить персональные шансы для этого игрока
+          </label>
+          <div id="admin-pc-fields" style="display:none;flex-direction:column;gap:8px">
+            <label style="display:flex;justify-content:space-between;font-size:12px"><span style="color:#4b69ff">Mil-Spec %</span><input class="auth-input" id="pc-milspec" type="number" step="0.01" style="width:90px;margin:0;padding:6px" /></label>
+            <label style="display:flex;justify-content:space-between;font-size:12px"><span style="color:#8847ff">Restricted %</span><input class="auth-input" id="pc-restricted" type="number" step="0.01" style="width:90px;margin:0;padding:6px" /></label>
+            <label style="display:flex;justify-content:space-between;font-size:12px"><span style="color:#d32ce6">Classified %</span><input class="auth-input" id="pc-classified" type="number" step="0.01" style="width:90px;margin:0;padding:6px" /></label>
+            <label style="display:flex;justify-content:space-between;font-size:12px"><span style="color:#eb4b4b">Covert %</span><input class="auth-input" id="pc-covert" type="number" step="0.01" style="width:90px;margin:0;padding:6px" /></label>
+            <label style="display:flex;justify-content:space-between;font-size:12px"><span style="color:#e4ae39">★ Special %</span><input class="auth-input" id="pc-special" type="number" step="0.01" style="width:90px;margin:0;padding:6px" /></label>
+            <label style="display:flex;justify-content:space-between;font-size:12px"><span style="color:#e89b3c">StatTrak %</span><input class="auth-input" id="pc-stattrak" type="number" step="0.1" style="width:90px;margin:0;padding:6px" /></label>
+            <button class="btn btn-primary" style="margin-top:8px" onclick="adminSavePersonalChances()">Сохранить персональные шансы</button>
+          </div>
+          <p id="admin-pc-status" style="font-size:12px;color:var(--text-muted);margin-top:8px"></p>
+        </div>
+
+        <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:16px">
+          <div style="font-size:13px;color:var(--text-muted);margin-bottom:8px">Удача в апгрейде</div>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px">
+            Множитель шанса апгрейда. 1 = обычно, 2 = в 2 раза выше шанс, 0.5 = в 2 раза ниже. Макс 50.
+          </p>
+          <div style="display:flex;gap:10px;align-items:center">
+            <input class="auth-input" id="admin-upgrade-luck" type="number" step="0.1" min="0.1" max="50" style="margin:0;flex:1;padding:10px" value="1" />
+            <button class="btn btn-primary" style="width:auto;padding:12px 18px" onclick="adminSaveUpgradeLuck()">Сохранить</button>
+          </div>
+          <p id="admin-luck-status" style="font-size:12px;color:var(--text-muted);margin-top:8px"></p>
+        </div>
+
+        <h3 style="font-size:15px;margin-bottom:12px">Инвентарь</h3>
+        <div id="admin-user-inventory"></div>
+
+        <button class="btn btn-secondary" style="margin-top:24px;color:var(--danger);border-color:rgba(255,92,92,0.3)" onclick="adminDeleteUser()">
+          Удалить пользователя
+        </button>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="js/sounds.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
