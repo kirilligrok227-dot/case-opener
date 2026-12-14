@@ -91,7 +91,28 @@ function load() {
 }
 
 function save(data) {
-  fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2));
+  const json = JSON.stringify(data, null, 2);
+  fs.writeFileSync(DB_PATH, json);
+
+  // Автобэкап при каждом сохранении (ротация)
+  try {
+    const backupDir = path.join(DATA_DIR, 'backups');
+    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupPath = path.join(backupDir, `data-${stamp}.json`);
+    fs.writeFileSync(backupPath, json);
+
+    // Оставляем последние 20 бэкапов
+    const files = fs.readdirSync(backupDir)
+      .filter(f => f.startsWith('data-') && f.endsWith('.json'))
+      .sort();
+    while (files.length > 20) {
+      const old = files.shift();
+      try { fs.unlinkSync(path.join(backupDir, old)); } catch (_) {}
+    }
+  } catch (e) {
+    console.warn('backup failed:', e.message);
+  }
 }
 
 let db = load();
@@ -116,6 +137,63 @@ const store = {
 
   getAllUsers() {
     return db.users.map(u => ({ ...u }));
+  },
+
+  getDbPath() {
+    return DB_PATH;
+  },
+
+  getDataDir() {
+    return DATA_DIR;
+  },
+
+  exportData() {
+    return JSON.parse(JSON.stringify(db));
+  },
+
+  listBackups() {
+    const backupDir = path.join(DATA_DIR, 'backups');
+    if (!fs.existsSync(backupDir)) return [];
+    return fs.readdirSync(backupDir)
+      .filter(f => f.startsWith('data-') && f.endsWith('.json'))
+      .sort()
+      .reverse()
+      .map(name => {
+        const full = path.join(backupDir, name);
+        const st = fs.statSync(full);
+        return { name, size: st.size, mtime: st.mtime.toISOString() };
+      });
+  },
+
+  readBackup(name) {
+    if (!name || name.includes('..') || name.includes('/') || name.includes('\\')) return null;
+    const full = path.join(DATA_DIR, 'backups', name);
+    if (!fs.existsSync(full)) return null;
+    return JSON.parse(fs.readFileSync(full, 'utf8'));
+  },
+
+  restoreFromObject(data) {
+    if (!data || !Array.isArray(data.users)) {
+      throw new Error('Неверный формат бэкапа');
+    }
+    // полная замена
+    Object.keys(db).forEach(k => { delete db[k]; });
+    Object.assign(db, data);
+    if (!db.messages) db.messages = [];
+    if (!db.recentDrops) db.recentDrops = [];
+    if (!db.trades) db.trades = [];
+    save(db);
+    return true;
+  },
+
+  createManualBackup() {
+    const backupDir = path.join(DATA_DIR, 'backups');
+    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const name = `manual-${stamp}.json`;
+    const full = path.join(backupDir, name);
+    fs.writeFileSync(full, JSON.stringify(db, null, 2));
+    return { name, path: full };
   },
 
   findUserById(id) {
@@ -289,6 +367,7 @@ const store = {
       price: skin.price,
       wearName: skin.wearName || '',
       statTrak: !!skin.statTrak,
+      skin_id: skin.skin_id || skin.id || null,
       created_at: new Date().toISOString()
     };
     db.recentDrops.unshift(drop);

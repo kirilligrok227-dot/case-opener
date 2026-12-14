@@ -152,25 +152,12 @@ app.post('/api/open-case', auth, (req, res) => {
     return res.status(400).json({ error: 'Недостаточно средств' });
   }
 
-  
-// Множитель удачи в апгрейде
-app.post('/api/admin/users/:id/upgrade-luck', auth, adminOnly, (req, res) => {
-  const user = store.findUserById(req.params.id);
-  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
-  let luck = Number(req.body?.upgradeLuck);
-  if (!Number.isFinite(luck) || luck < 0.1) luck = 1;
-  if (luck > 50) luck = 50;
-  store.updateUser(user.id, { upgradeLuck: luck });
-  res.json({ upgradeLuck: luck });
-});
-
-// Персональные шансы игрока, если админ их задал
   const personal = user.personalChances || null;
   const wonSkin = rollSkin(caseData, personal);
 
   store.updateUser(user.id, {
     balance: user.balance - totalCost,
-    opened_count: user.opened_count + 1
+    opened_count: (user.opened_count || 0) + 1
   });
 
   store.recordOpen(user.id, wonSkin.rarity, wonSkin.statTrak);
@@ -570,6 +557,46 @@ app.delete('/api/chat', auth, adminOnly, (req, res) => {
 });
 
 
+
+
+// ===== Backup =====
+app.get('/api/admin/backup', auth, adminOnly, (req, res) => {
+  const data = store.exportData();
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Content-Disposition', 'attachment; filename="case-opener-backup.json"');
+  res.send(JSON.stringify(data, null, 2));
+});
+
+app.get('/api/admin/backups', auth, adminOnly, (req, res) => {
+  res.json({
+    dataDir: store.getDataDir(),
+    dbPath: store.getDbPath(),
+    backups: store.listBackups()
+  });
+});
+
+app.post('/api/admin/backup/create', auth, adminOnly, (req, res) => {
+  const info = store.createManualBackup();
+  res.json({ ok: true, ...info, backups: store.listBackups() });
+});
+
+app.post('/api/admin/backup/restore', auth, adminOnly, (req, res) => {
+  const { name, data } = req.body || {};
+  try {
+    if (name) {
+      const parsed = store.readBackup(name);
+      if (!parsed) return res.status(404).json({ error: 'Бэкап не найден' });
+      store.restoreFromObject(parsed);
+    } else if (data) {
+      store.restoreFromObject(typeof data === 'string' ? JSON.parse(data) : data);
+    } else {
+      return res.status(400).json({ error: 'Укажите name или data' });
+    }
+    res.json({ ok: true, message: 'Восстановлено. Обновите страницу.' });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Ошибка восстановления' });
+  }
+});
 
 // ===== Leaderboard =====
 app.get('/api/leaderboard', auth, (req, res) => {

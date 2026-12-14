@@ -81,6 +81,26 @@ const CASES = [
       { id: "p11",name: "AWP | Asiimov",              weapon: "AWP",    rarity: "covert",    price: 5500 },
       { id: "p12",name: "★ Karambit | Doppler",       weapon: "Knife",  rarity: "special",   price: 18000 }
     ]
+  }  ,
+  {
+    id: "legend",
+    name: "Legend Case",
+    price: 1500,
+    keyPrice: 500,
+    skins: [
+      { id: "l1",  name: "Five-SeveN | Case Hardened", weapon: "Five-SeveN", rarity: "milspec",    price: 650  },
+      { id: "l2",  name: "Tec-9 | Fuel Injector",      weapon: "Tec-9",      rarity: "milspec",    price: 620  },
+      { id: "l3",  name: "Nova | Antique",             weapon: "Nova",       rarity: "milspec",    price: 580  },
+      { id: "l4",  name: "XM1014 | Seasons",           weapon: "XM1014",     rarity: "milspec",    price: 600  },
+      { id: "l5",  name: "MAG-7 | Heat",               weapon: "MAG-7",      rarity: "milspec",    price: 590  },
+      { id: "l6",  name: "MP9 | Food Chain",           weapon: "MP9",        rarity: "restricted", price: 1400 },
+      { id: "l7",  name: "MAC-10 | Neon Rider",        weapon: "MAC-10",     rarity: "restricted", price: 1500 },
+      { id: "l8",  name: "FAMAS | Pulse",              weapon: "FAMAS",      rarity: "restricted", price: 1600 },
+      { id: "l9",  name: "P90 | Asiimov",              weapon: "P90",        rarity: "classified", price: 3800 },
+      { id: "l10", name: "AK-47 | Vulcan",             weapon: "AK-47",      rarity: "classified", price: 4200 },
+      { id: "l11", name: "AWP | Dragon Lore",          weapon: "AWP",        rarity: "covert",     price: 48000 },
+      { id: "l12", name: "★ Karambit | Emerald",       weapon: "Knife",      rarity: "special",    price: 32000 }
+    ]
   }
 ];
 

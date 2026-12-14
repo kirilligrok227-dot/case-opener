@@ -119,5 +119,29 @@ const API = {
   },
   clearChat() {
     return this.request('DELETE', '/chat');
+  },
+  getBackups() {
+    return this.request('GET', '/admin/backups');
+  },
+  createBackup() {
+    return this.request('POST', '/admin/backup/create');
+  },
+  restoreBackup(name) {
+    return this.request('POST', '/admin/backup/restore', { name });
+  },
+  async downloadBackupFile() {
+    const headers = { Authorization: `Bearer ${this.token}` };
+    const res = await fetch(this.base + '/admin/backup', { headers });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Ошибка скачивания');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'case-opener-backup.json';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 };

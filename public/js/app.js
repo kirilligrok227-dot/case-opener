@@ -115,6 +115,7 @@ function setupAuthForms() {
 }
 
 function logout() {
+  closeSideMenu();
   stopChatPolling();
   stopLiveDrops();
   API.setToken(null);
@@ -225,14 +226,46 @@ function setupNavigation() {
       if (target === 'inventory') renderInventory();
       if (target === 'cases') renderCases();
       if (target === 'leaderboard') loadLeaderboard();
+      if (target === 'admin') loadAdminBackup();
       if (target === 'stats') renderStats();
       if (target === 'admin') renderAdminUsers();
       if (target === 'upgrade') renderUpgrade();
       if (target === 'trades') renderTradesPage();
       if (target === 'chat') startChat();
       else stopChatPolling();
+      closeSideMenu();
     });
   });
+}
+
+function toggleSideMenu() {
+  const menu = $('#side-menu');
+  const overlay = $('#side-menu-overlay');
+  const btn = $('#menu-btn');
+  if (!menu) return;
+  const open = !menu.classList.contains('open');
+  menu.classList.toggle('open', open);
+  overlay && overlay.classList.toggle('open', open);
+  btn && btn.classList.toggle('open', open);
+  menu.setAttribute('aria-hidden', open ? 'false' : 'true');
+  document.body.style.overflow = open ? 'hidden' : '';
+}
+
+function closeSideMenu() {
+  const menu = $('#side-menu');
+  const overlay = $('#side-menu-overlay');
+  const btn = $('#menu-btn');
+  if (!menu) return;
+  menu.classList.remove('open');
+  overlay && overlay.classList.remove('open');
+  btn && btn.classList.remove('open');
+  menu.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+
+function openSideMenu() {
+  const menu = $('#side-menu');
+  if (menu && !menu.classList.contains('open')) toggleSideMenu();
 }
 
 // ========== Cases ==========
@@ -254,6 +287,8 @@ function showOpenScreen(caseData) {
   $('#open-case-price').innerHTML =
     `<span class="open-meta">Кейс ${caseData.price} + Ключ ${caseData.keyPrice} = <b style="color:var(--gold)">${total} 🪙</b></span>`;
 
+  renderCaseContents(caseData);
+
   const totalCost = caseData.price + caseData.keyPrice;
   const btn = $('#open-btn');
   btn.disabled = state.user.balance < totalCost || state.isSpinning;
@@ -261,6 +296,52 @@ function showOpenScreen(caseData) {
 
   $('#result-area').style.display = 'none';
   $('#reel-container').style.display = 'none';
+  const contents = $('#case-contents');
+  if (contents) contents.style.display = 'block';
+}
+
+function renderCaseContents(caseData) {
+  const grid = $('#case-contents-grid');
+  const odds = $('#case-contents-odds');
+  if (!grid) return;
+
+  const order = ['special', 'covert', 'classified', 'restricted', 'milspec'];
+  const skins = [...(caseData.skins || [])].sort((a, b) => {
+    const da = order.indexOf(a.rarity);
+    const db = order.indexOf(b.rarity);
+    if (da !== db) return da - db;
+    return (b.price || 0) - (a.price || 0);
+  });
+
+  // Примерные шансы (глобальные; персональные могут отличаться)
+  const ch = (state.user && state.user.chances) || {};
+  const defaults = { milspec: 79.92, restricted: 15.98, classified: 3.2, covert: 0.64, special: 0.26 };
+  const labels = [
+    ['special', '★ Special'],
+    ['covert', 'Covert'],
+    ['classified', 'Classified'],
+    ['restricted', 'Restricted'],
+    ['milspec', 'Mil-Spec']
+  ];
+  if (odds) {
+    odds.innerHTML = labels.map(([key, name]) => {
+      const r = RARITIES[key] || { color: '#888' };
+      const val = ch[key] != null ? ch[key] : defaults[key];
+      return `<span class="odds-chip" style="border-color:${r.color};color:${r.color}">${name} ${Number(val).toFixed(2)}%</span>`;
+    }).join('');
+  }
+
+  grid.innerHTML = skins.map(skin => {
+    const rarity = RARITIES[skin.rarity] || { color: '#888', name: skin.rarity };
+    const img = getSkinImage(skin);
+    return `<div class="content-skin" style="border-color:${rarity.color}">
+      <div class="content-rarity-bar" style="background:${rarity.color}"></div>
+      <img src="${img}" alt="" />
+      <div class="content-name">${skin.name}</div>
+      <div class="content-meta" style="color:${rarity.color}">${rarity.name || skin.rarity}</div>
+      <div class="content-price">${Number(skin.price).toLocaleString('ru-RU')} 🪙</div>
+    </div>`;
+  }).join('');
 }
 
 function backToCases() {
@@ -281,6 +362,8 @@ async function openCase() {
   state.isSpinning = true;
   $('#open-btn').disabled = true;
   $('#result-area').style.display = 'none';
+  const contents = $('#case-contents');
+  if (contents) contents.style.display = 'none';
   $('#reel-container').style.display = 'block';
   SFX.spinStart();
 
@@ -300,13 +383,14 @@ async function openCase() {
 
     startReelAnimation(wonSkin);
 
+    const wait = (state.reelDurationMs || 5000) + 400;
     setTimeout(() => {
       state.isSpinning = false;
       SFX.spinStop();
       SFX.win(wonSkin.rarity);
       showResult(wonSkin, data.item.id);
       loadLiveDrops();
-    }, 5100);
+    }, wait);
   } catch (err) {
     state.isSpinning = false;
     SFX.spinStop();
@@ -320,17 +404,27 @@ async function openCase() {
 function startReelAnimation(wonSkin) {
   const reel = $('#reel');
   const container = $('#reel-container');
-  const spinItems = 50;
-  // Выигрышный слот ближе к концу — барабан «проезжает» длиннее
-  const winIndex = 42;
+
+  // Разная «длина» ленты и позиция выигрыша
+  const spinItems = 48 + Math.floor(Math.random() * 16); // 48–63
+  const winIndex = spinItems - 6 - Math.floor(Math.random() * 5); // ближе к концу, с разбросом
 
   const pool = state.currentCase.skins;
   const items = [];
   for (let i = 0; i < spinItems; i++) {
     items.push(pool[Math.floor(Math.random() * pool.length)]);
   }
-  // В ячейку под указатель кладём реальный дроп с сервера
   items[winIndex] = wonSkin;
+
+  // Иногда соседние слоты — похожая редкость, для напряжения у края
+  if (winIndex > 0 && Math.random() < 0.45) {
+    const near = pool.filter(s => s.rarity !== wonSkin.rarity);
+    if (near.length) items[winIndex - 1] = near[Math.floor(Math.random() * near.length)];
+  }
+  if (winIndex < spinItems - 1 && Math.random() < 0.45) {
+    const near = pool.filter(s => s.rarity !== wonSkin.rarity);
+    if (near.length) items[winIndex + 1] = near[Math.floor(Math.random() * near.length)];
+  }
 
   reel.innerHTML = items.map((skin, idx) => {
     const rarity = RARITIES[skin.rarity] || { color: '#888' };
@@ -343,11 +437,22 @@ function startReelAnimation(wonSkin) {
       </div>`;
   }).join('');
 
-  // Сброс без анимации
   reel.style.transition = 'none';
   reel.style.transform = 'translateX(0px)';
 
-  // После отрисовки меряем реальную ширину ячейки (с учётом CSS)
+  // Варианты кривых — разное «чувство» торможения
+  const easings = [
+    'cubic-bezier(0.12, 0.75, 0.15, 1)',
+    'cubic-bezier(0.08, 0.62, 0.12, 1)',
+    'cubic-bezier(0.15, 0.85, 0.05, 1)',
+    'cubic-bezier(0.05, 0.7, 0.2, 1)',
+    'cubic-bezier(0.2, 0.9, 0.1, 1)',
+    'cubic-bezier(0.1, 0.55, 0.15, 1)'
+  ];
+  const easing = easings[Math.floor(Math.random() * easings.length)];
+  const duration = 4.3 + Math.random() * 2.4; // 4.3–6.7 с
+  state.reelDurationMs = Math.round(duration * 1000);
+
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       const firstItem = reel.querySelector('.reel-item');
@@ -356,14 +461,35 @@ function startReelAnimation(wonSkin) {
       const itemWidth = firstItem.getBoundingClientRect().width;
       const containerWidth = container.getBoundingClientRect().width;
 
-      // Центр контейнера = жёлтая линия. Центр выигрышной ячейки должен совпасть с ним.
-      const targetX = (containerWidth / 2) - (winIndex * itemWidth + itemWidth / 2);
+      // Центр выигрышной ячейки
+      const centerX = (containerWidth / 2) - (winIndex * itemWidth + itemWidth / 2);
 
-      // Небольшой принудительный reflow
+      // Смещение: недокат / перекат внутри ячейки (не уезжаем на чужой скин)
+      // ±38% ширины от центра — линия ближе к краю, иногда «почти сосед»
+      const jitter = (Math.random() * 0.76 - 0.38) * itemWidth;
+      let targetX = centerX - jitter;
+
+      // Редкий «почти промах»: сильный увод к краю
+      if (Math.random() < 0.22) {
+        const edge = (Math.random() < 0.5 ? -1 : 1) * (0.36 + Math.random() * 0.08) * itemWidth;
+        targetX = centerX - edge;
+      }
+
       void reel.offsetWidth;
 
-      reel.style.transition = 'transform 4.8s cubic-bezier(0.12, 0.75, 0.15, 1)';
+      // Основной прокрут
+      reel.style.transition = `transform ${duration.toFixed(2)}s ${easing}`;
       reel.style.transform = `translateX(${targetX}px)`;
+
+      // Иногда лёгкий докат/откат после остановки (микро-коррекция)
+      if (Math.random() < 0.35) {
+        const settle = (Math.random() * 0.12 - 0.06) * itemWidth;
+        setTimeout(() => {
+          reel.style.transition = 'transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1)';
+          reel.style.transform = `translateX(${targetX - settle}px)`;
+        }, state.reelDurationMs);
+        state.reelDurationMs += 380;
+      }
     });
   });
 }
@@ -663,9 +789,18 @@ function renderUpgrade() {
   const inv = state.user?.inventory || [];
   state.upgradeSelectedId = null;
   state.upgradeTargetId = null;
-  $('#upgrade-chance').textContent = '—';
+  updateUpgradeDial(0);
+  renderUpgradeSlot('from', null);
+  renderUpgradeSlot('to', null);
   $('#upgrade-btn').disabled = true;
   $('#upgrade-result').style.display = 'none';
+  const lab = $('#upgrade-anim-label');
+  if (lab) lab.style.display = 'none';
+  const arrow = $('#up-dial-arrow');
+  if (arrow) {
+    arrow.style.transition = 'none';
+    arrow.style.transform = 'translate(-50%, -100%) rotate(0deg)';
+  }
   $('#upgrade-target-list').innerHTML = '<p class="upgrade-hint">Сначала выбери свой скин</p>';
 
   if (!inv.length) {
@@ -691,8 +826,13 @@ async function selectUpgradeItem(id) {
   state.upgradeSelectedId = id;
   state.upgradeTargetId = null;
   $('#upgrade-btn').disabled = true;
-  $('#upgrade-chance').textContent = '—';
+  updateUpgradeDial(0);
+  renderUpgradeSlot('to', null);
   $('#upgrade-result').style.display = 'none';
+  const lab = $('#upgrade-anim-label');
+  if (lab) lab.style.display = 'none';
+  const itemSel = (state.user.inventory || []).find(i => i.id === id);
+  renderUpgradeSlot('from', itemSel);
 
   (state.user.inventory || []).forEach(i => {
     const el = document.getElementById('up-item-' + i.id);
@@ -745,7 +885,8 @@ function selectUpgradeTarget(targetId) {
   let chance = (item.price / target.price) * 100;
   if (chance > 95) chance = 95;
   if (chance < 1) chance = 1;
-  $('#upgrade-chance').textContent = chance.toFixed(1) + '%';
+  updateUpgradeDial(chance);
+  renderUpgradeSlot('to', target);
   $('#upgrade-btn').disabled = false;
 }
 
@@ -794,62 +935,109 @@ async function doUpgrade() {
     SFX.error();
     showToast(err.message, 'error');
     $('#upgrade-btn').disabled = false;
-    const anim = $('#upgrade-anim');
-    if (anim) anim.style.display = 'none';
+    const lab = $('#upgrade-anim-label');
+    if (lab) lab.style.display = 'none';
   }
   state.upgradeBusy = false;
 }
 
 function playUpgradeAnimation(chance, success) {
   return new Promise((resolve) => {
-    const anim = $('#upgrade-anim');
-    const marker = $('#upgrade-marker');
-    const winZone = $('#upgrade-zone-win');
-    const loseZone = $('#upgrade-zone-lose');
+    const arrow = $('#up-dial-arrow');
     const label = $('#upgrade-anim-label');
-    if (!anim || !marker) {
+    if (!arrow) {
       resolve();
       return;
     }
 
-    anim.style.display = 'block';
-    label.textContent = 'Крутим...';
-    label.style.color = 'var(--text-muted)';
-
     const winPct = Math.max(1, Math.min(95, Number(chance) || 1));
-    winZone.style.width = winPct + '%';
-    loseZone.style.width = (100 - winPct) + '%';
+    updateUpgradeDial(winPct);
 
-    marker.style.transition = 'none';
-    marker.style.left = '0%';
+    if (label) {
+      label.style.display = 'block';
+      label.textContent = 'Крутим...';
+      label.style.color = 'var(--text-muted)';
+    }
 
-    // Старт анимации
+    // Кольцо: 0° = верх, дальше по часовой. Зелёная зона = шанс.
+    // Стрелка указывает "вверх" при 0deg; landDeg — куда остановится остриё.
+    let landDeg;
+    if (success) {
+      // внутри зелёной зоны, с небольшим отступом от краёв
+      const span = Math.max(2, winPct - 2);
+      landDeg = 1 + Math.random() * span;
+      landDeg = (landDeg / 100) * 360;
+    } else {
+      const start = winPct;
+      const span = Math.max(2, 100 - winPct - 1);
+      landDeg = ((start + 1 + Math.random() * span) / 100) * 360;
+    }
+
+    // 6–10 полных оборотов — долго крутится, результат не считывается сразу
+    const spins = 6 + Math.floor(Math.random() * 5);
+    const finalDeg = spins * 360 + landDeg;
+    const durationMs = 5200 + Math.floor(Math.random() * 800);
+
+    arrow.style.transition = 'none';
+    arrow.style.transform = 'rotate(0deg)';
+    void arrow.offsetWidth;
+
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        // Финальная позиция: внутри зелёной или красной зоны
-        let finalPct;
-        if (success) {
-          finalPct = 2 + Math.random() * Math.max(1, winPct - 4);
-        } else {
-          finalPct = winPct + 2 + Math.random() * Math.max(1, 100 - winPct - 4);
-        }
-        finalPct = Math.max(1, Math.min(99, finalPct));
-
-        marker.style.transition = 'left 2.4s cubic-bezier(0.12, 0.7, 0.2, 1)';
-        marker.style.left = finalPct + '%';
+        arrow.style.transition = `transform ${durationMs}ms cubic-bezier(0.08, 0.65, 0.12, 1)`;
+        arrow.style.transform = `rotate(${finalDeg}deg)`;
 
         setTimeout(() => {
-          label.textContent = success ? 'Успех!' : 'Мимо';
-          label.style.color = success ? 'var(--success)' : 'var(--danger)';
-          setTimeout(resolve, 450);
-        }, 2500);
+          if (label) {
+            label.textContent = success ? 'Успех!' : 'Мимо';
+            label.style.color = success ? 'var(--success)' : 'var(--danger)';
+          }
+          setTimeout(resolve, 550);
+        }, durationMs + 50);
       });
     });
   });
 }
 
+function updateUpgradeDial(chancePct) {
+  const ring = $('#up-dial-ring');
+  const chanceEl = $('#upgrade-chance');
+  const sub = $('#up-dial-sub');
+  if (!ring) return;
+  const p = Math.max(0, Math.min(100, Number(chancePct) || 0));
+  // green win sector then red
+  ring.style.background = `conic-gradient(
+    from -90deg,
+    rgba(61, 214, 140, 0.95) 0deg ${p * 3.6}deg,
+    rgba(255, 70, 70, 0.85) ${p * 3.6}deg 360deg
+  )`;
+  if (chanceEl) {
+    if (!p) chanceEl.textContent = '—';
+    else chanceEl.textContent = (p / 100).toFixed(2);
+  }
+  if (sub) {
+    if (p >= 50) sub.textContent = 'high chance';
+    else if (p >= 20) sub.textContent = 'medium chance';
+    else if (p > 0) sub.textContent = 'low chance';
+    else sub.textContent = 'chance';
+  }
+}
 
-
+function renderUpgradeSlot(which, item) {
+  const body = $(which === 'from' ? '#up-slot-from-body' : '#up-slot-to-body');
+  if (!body) return;
+  if (!item) {
+    body.innerHTML = '<span class="up-slot-empty">?</span>';
+    return;
+  }
+  const rarity = RARITIES[item.rarity] || { color: '#888' };
+  const img = getSkinImage(item);
+  body.innerHTML = `
+    <img src="${img}" alt="" />
+    <div class="up-slot-name">${item.name}</div>
+    <div class="up-slot-price" style="color:${rarity.color}">${Number(item.price).toLocaleString('ru-RU')} 🪙</div>
+  `;
+}
 
 // ========== Trades & Gifts ==========
 function renderTradesPage() {
@@ -985,30 +1173,112 @@ async function createTrade() {
   }
 }
 
+function tradeItemsSum(items) {
+  return (items || []).reduce((s, i) => s + (Number(i.price) || 0), 0);
+}
+
+function renderTradeItemsGrid(items, emptyText) {
+  if (!items || !items.length) {
+    return `<p class="upgrade-hint">${emptyText || 'Пусто'}</p>`;
+  }
+  return `<div class="trade-items-grid">${items.map(item => {
+    const rarity = RARITIES[item.rarity] || { color: '#888', name: item.rarity };
+    const st = item.statTrak ? '<span class="st-badge">ST</span>' : '';
+    const wear = item.wearName || '';
+    return `<div class="trade-item-card" style="border-color:${rarity.color}">
+      <div class="trade-item-bar" style="background:${rarity.color}"></div>
+      <img src="${getSkinImage(item)}" alt="" />
+      <div class="trade-item-name">${st}${escapeHtml(item.name)}</div>
+      <div class="trade-item-meta">${escapeHtml(wear)}${wear ? ' · ' : ''}<span style="color:${rarity.color}">${rarity.name || ''}</span></div>
+      <div class="trade-item-price">${Number(item.price).toLocaleString('ru-RU')} 🪙</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function updateTradesBadge(count) {
+  const badge = $('#trades-badge');
+  if (!badge) return;
+  if (count > 0) {
+    badge.style.display = 'inline-flex';
+    badge.textContent = count > 99 ? '99+' : String(count);
+  } else {
+    badge.style.display = 'none';
+    badge.textContent = '0';
+  }
+}
+
+async function refreshTradesBadge() {
+  try {
+    const trades = await API.getTrades();
+    state.pendingTrades = trades || [];
+    const incoming = (trades || []).filter(t => t.toId === state.user?.id).length;
+    updateTradesBadge(incoming);
+  } catch (_) {}
+}
+
 async function loadTradesList() {
   const box = $('#trades-list');
   if (!box) return;
   try {
     const trades = await API.getTrades();
+    state.pendingTrades = trades || [];
+    const incomingCount = (trades || []).filter(t => t.toId === state.user?.id).length;
+    updateTradesBadge(incomingCount);
+
     if (!trades.length) {
       box.innerHTML = '<p class="upgrade-hint">Нет активных трейдов</p>';
       return;
     }
-    box.innerHTML = trades.map(t => {
-      const incoming = t.toId === state.user.id;
-      const offerNames = (t.offerItems || []).map(i => i.name).join(', ') || '—';
-      const reqNames = (t.requestItems || []).map(i => i.name).join(', ') || '—';
-      const actions = incoming
-        ? `<button class="btn btn-primary" style="margin-top:8px" onclick="acceptTrade(${t.id})">Принять</button>
-           <button class="btn btn-secondary" style="margin-top:8px" onclick="declineTrade(${t.id})">Отклонить</button>`
-        : `<button class="btn btn-secondary" style="margin-top:8px" onclick="declineTrade(${t.id})">Отменить</button>`;
-      return `<div class="odds-card" style="margin-top:10px">
-        <div style="font-size:13px;font-weight:700;margin-bottom:6px">${incoming ? 'Входящий от' : 'Исходящий к'} <span style="color:var(--accent)">${incoming ? t.fromUsername : t.toUsername}</span></div>
-        <div style="font-size:12px;color:var(--text-muted)">Отдаёт: ${offerNames}</div>
-        <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">Просит: ${reqNames}</div>
+
+    const incoming = trades.filter(t => t.toId === state.user.id);
+    const outgoing = trades.filter(t => t.fromId === state.user.id);
+
+    const renderCard = (t, isIncoming) => {
+      const otherName = isIncoming ? t.fromUsername : t.toUsername;
+      const offerSum = tradeItemsSum(t.offerItems);
+      const reqSum = tradeItemsSum(t.requestItems);
+      const warnOffer = t.offerMissing ? `<div class="trade-warn">⚠ Часть предметов отправителя уже недоступна</div>` : '';
+      const warnReq = t.requestMissing ? `<div class="trade-warn">⚠ Часть запрашиваемых предметов уже недоступна</div>` : '';
+      const actions = isIncoming
+        ? `<div class="trade-actions">
+             <button class="btn btn-primary" onclick="acceptTrade(${t.id})">Принять</button>
+             <button class="btn btn-secondary" onclick="declineTrade(${t.id})">Отклонить</button>
+           </div>`
+        : `<div class="trade-actions">
+             <button class="btn btn-secondary" onclick="declineTrade(${t.id})">Отменить трейд</button>
+           </div>`;
+
+      return `<div class="trade-card ${isIncoming ? 'incoming' : 'outgoing'}">
+        <div class="trade-card-head">
+          <div>
+            <div class="trade-card-type">${isIncoming ? 'Входящий трейд' : 'Исходящий трейд'}</div>
+            <div class="trade-card-user">${isIncoming ? 'От' : 'Для'} <span>${escapeHtml(otherName)}</span></div>
+          </div>
+          <div class="trade-card-id">#${t.id}</div>
+        </div>
+        ${warnOffer}${warnReq}
+        <div class="trade-side">
+          <div class="trade-side-title">${isIncoming ? 'Вам предлагают' : 'Вы отдаёте'} · <b>${offerSum.toLocaleString('ru-RU')} 🪙</b></div>
+          ${renderTradeItemsGrid(t.offerItems, 'Нет предметов')}
+        </div>
+        <div class="trade-side">
+          <div class="trade-side-title">${isIncoming ? 'У вас просят' : 'Вы просите'} · <b>${reqSum.toLocaleString('ru-RU')} 🪙</b></div>
+          ${renderTradeItemsGrid(t.requestItems, 'Ничего (подарок / односторонний)')}
+        </div>
         ${actions}
       </div>`;
-    }).join('');
+    };
+
+    let html = '';
+    if (incoming.length) {
+      html += `<div class="trade-group-title">Входящие (${incoming.length})</div>`;
+      html += incoming.map(t => renderCard(t, true)).join('');
+    }
+    if (outgoing.length) {
+      html += `<div class="trade-group-title">Исходящие (${outgoing.length})</div>`;
+      html += outgoing.map(t => renderCard(t, false)).join('');
+    }
+    box.innerHTML = html;
   } catch (err) {
     box.innerHTML = `<p class="upgrade-hint">${err.message}</p>`;
   }
@@ -1020,22 +1290,85 @@ async function acceptTrade(id) {
     state.user.inventory = data.inventory;
     renderInventory();
     renderTradesPage();
+    refreshTradesBadge();
     showToast('Трейд принят!', 'success');
   } catch (err) {
     showToast(err.message, 'error');
+    loadTradesList();
   }
 }
 
 async function declineTrade(id) {
   try {
     await API.declineTrade(id);
-    loadTradesList();
-    showToast('Трейд отклонён', 'success');
+    await loadTradesList();
+    refreshTradesBadge();
+    showToast('Трейд отменён', 'success');
   } catch (err) {
     showToast(err.message, 'error');
   }
 }
 
+
+
+// ========== Admin backup ==========
+async function loadAdminBackup() {
+  const info = $('#admin-backup-info');
+  const list = $('#admin-backup-list');
+  if (!info) return;
+  try {
+    const data = await API.getBackups();
+    info.textContent = `Папка: ${data.dataDir || '—'} · файл: ${data.dbPath || '—'}`;
+    const backups = data.backups || [];
+    if (!backups.length) {
+      list.innerHTML = '<p class="upgrade-hint">Пока нет файлов бэкапа</p>';
+      return;
+    }
+    list.innerHTML = backups.slice(0, 10).map(b => {
+      const sizeKb = Math.round((b.size || 0) / 1024);
+      const date = b.mtime ? new Date(b.mtime).toLocaleString('ru-RU') : '';
+      return `<div class="lb-row" style="margin-bottom:6px">
+        <div class="lb-info">
+          <div class="lb-name" style="font-size:12px">${escapeHtml(b.name)}</div>
+          <div class="lb-sub">${date} · ${sizeKb} КБ</div>
+        </div>
+        <button class="btn btn-secondary" style="width:auto;padding:8px 10px;font-size:11px" onclick="adminRestoreBackup('${b.name.replace(/'/g, "\\'")}')">Восстановить</button>
+      </div>`;
+    }).join('');
+  } catch (err) {
+    info.textContent = err.message;
+  }
+}
+
+async function adminDownloadBackup() {
+  try {
+    await API.downloadBackupFile();
+    showToast('Бэкап скачан', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function adminCreateBackup() {
+  try {
+    await API.createBackup();
+    showToast('Бэкап создан на сервере', 'success');
+    loadAdminBackup();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function adminRestoreBackup(name) {
+  if (!confirm('Восстановить этот бэкап? Текущие данные будут заменены.')) return;
+  try {
+    await API.restoreBackup(name);
+    showToast('Восстановлено. Обновите страницу (F5)', 'success');
+    setTimeout(() => location.reload(), 1200);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
 
 // ========== Leaderboard ==========
 state.lbTab = 'wealth';
@@ -1099,8 +1432,12 @@ function renderLeaderboard() {
 // ========== Live drops feed ==========
 function startLiveDrops() {
   loadLiveDrops();
+  refreshTradesBadge();
   stopLiveDrops();
-  state.dropsTimer = setInterval(loadLiveDrops, 4000);
+  state.dropsTimer = setInterval(() => {
+    loadLiveDrops();
+    refreshTradesBadge();
+  }, 4000);
 }
 
 function stopLiveDrops() {
