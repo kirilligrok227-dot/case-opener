@@ -50,8 +50,17 @@ function showApp() {
   $('#app-screen').style.display = 'flex';
   renderAll();
   // Показываем вкладку админа если админ
-  const adminBtn = $('[data-section="admin"]');
-  if (adminBtn) adminBtn.style.display = state.user?.isAdmin ? 'block' : 'none';
+  const adminBtn = $('#nav-admin-btn') || document.querySelector('[data-section="admin"]');
+  if (adminBtn) {
+    const isAdm = !!(state.user && (state.user.isAdmin || state.user.is_admin));
+    if (isAdm) {
+      adminBtn.hidden = false;
+      adminBtn.style.display = '';
+    } else {
+      adminBtn.hidden = true;
+      adminBtn.style.display = 'none';
+    }
+  }
   updateDailyBanner();
   startLiveDrops();
   updateChatBadge(state.user.unreadMentions || 0);
@@ -78,6 +87,7 @@ function setupAuthForms() {
       API.setToken(data.token);
       const me = await API.me();
       state.user = me;
+      if (data.user && data.user.isAdmin) state.user.isAdmin = true;
       showApp();
       showToast(`Добро пожаловать, ${me.username}!`, 'success');
     } catch (err) {
