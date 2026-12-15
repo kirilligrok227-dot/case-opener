@@ -176,7 +176,7 @@ function renderCases() {
 
 function renderInventory() {
   const container = $('#inventory-list');
-  const inv = state.user?.inventory || [];
+  const inv = (state.user?.inventory || []).map(it => ({ ...it, rarity: resolveSkinRarity(it) }));
   if (inv.length === 0) {
     container.innerHTML = `
       <div class="empty-state">
@@ -723,10 +723,17 @@ function getCatalogSkins() {
 }
 
 function fillAdminGrantSelects() {
-  const skins = getCatalogSkins();
-  const opts = skins.map(s =>
-    `<option value="${s.id}">${s.name} · ${s.price} 🪙 · ${s.rarity}</option>`
-  ).join('');
+  const order = { special: 0, covert: 1, classified: 2, restricted: 3, milspec: 4 };
+  const skins = getCatalogSkins().sort((a, b) => {
+    const ra = order[a.rarity] ?? 9;
+    const rb = order[b.rarity] ?? 9;
+    if (ra !== rb) return ra - rb;
+    return (b.price || 0) - (a.price || 0);
+  });
+  const opts = skins.map(s => {
+    const r = (RARITIES[s.rarity] || {}).name || s.rarity;
+    return `<option value="${s.id}">[${r}] ${s.name} · ${Number(s.price).toLocaleString('ru-RU')} 🪙</option>`;
+  }).join('');
   const a = $('#admin-grant-skin');
   const b = $('#admin-self-grant-skin');
   if (a) a.innerHTML = opts;
@@ -1147,17 +1154,24 @@ async function doUpgrade() {
 
 function playUpgradeAnimation(chance, success) {
   return new Promise((resolve) => {
+    const arrow = $('#up-dial-arrow');
     const ring = $('#up-dial-ring');
     const label = $('#upgrade-anim-label');
-    if (!ring) {
+    if (!arrow) {
       resolve();
       return;
     }
 
-    // chance: проценты 1–95 (если вдруг пришло 0.xx — переведём)
+    // chance в процентах 1–95
     let winPct = Number(chance) || 1;
     if (winPct > 0 && winPct <= 1) winPct = winPct * 100;
     winPct = Math.max(1, Math.min(95, winPct));
+
+    // Кольцо не крутится
+    if (ring) {
+      ring.style.transition = 'none';
+      ring.style.transform = 'none';
+    }
     updateUpgradeDial(winPct);
 
     if (label) {
@@ -1166,39 +1180,35 @@ function playUpgradeAnimation(chance, success) {
       label.style.color = 'var(--text-muted)';
     }
 
-    // Фиксированный указатель СВЕРХУ. Крутится КОЛЬЦО.
-    // В локальных координатах кольца: 0° = начало зелёной зоны (верх при rotate 0).
-    // После rotate(R) по часовой под верхним указателем оказывается локальный угол:
-    // local = (360 - R%360) % 360
+    // Кольцо: from -90deg, 0° = верх = начало зелёной зоны, дальше по часовой.
+    // Стрелка rotate(0) смотрит вверх. landDeg — угол острия от верха по часовой.
     const greenDeg = (winPct / 100) * 360;
-    let landLocal;
+    let landDeg;
     if (success) {
-      const pad = Math.max(3, Math.min(greenDeg * 0.12, 12));
+      const pad = Math.max(4, Math.min(greenDeg * 0.15, 15));
       const lo = pad;
       const hi = Math.max(lo + 2, greenDeg - pad);
-      landLocal = lo + Math.random() * (hi - lo);
+      landDeg = lo + Math.random() * (hi - lo);
     } else {
       const redSize = 360 - greenDeg;
-      const pad = Math.max(3, Math.min(redSize * 0.12, 12));
+      const pad = Math.max(4, Math.min(redSize * 0.15, 15));
       const lo = greenDeg + pad;
       const hi = Math.max(lo + 2, 360 - pad);
-      landLocal = lo + Math.random() * (hi - lo);
+      landDeg = lo + Math.random() * (hi - lo);
     }
 
-    // R%360 = (360 - landLocal) % 360  → под указателем landLocal
-    const endMod = (360 - landLocal) % 360;
-    const spins = 8 + Math.floor(Math.random() * 5); // 8–12 оборотов
-    const finalDeg = spins * 360 + endMod;
-    const durationMs = 5800 + Math.floor(Math.random() * 1000);
+    const spins = 8 + Math.floor(Math.random() * 5);
+    const finalDeg = spins * 360 + landDeg;
+    const durationMs = 5600 + Math.floor(Math.random() * 900);
 
-    ring.style.transition = 'none';
-    ring.style.transform = 'rotate(0deg)';
-    void ring.offsetWidth;
+    arrow.style.transition = 'none';
+    arrow.style.transform = 'rotate(0deg)';
+    void arrow.offsetWidth;
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        ring.style.transition = `transform ${durationMs}ms cubic-bezier(0.06, 0.55, 0.1, 1)`;
-        ring.style.transform = `rotate(${finalDeg}deg)`;
+        arrow.style.transition = `transform ${durationMs}ms cubic-bezier(0.06, 0.55, 0.1, 1)`;
+        arrow.style.transform = `rotate(${finalDeg}deg)`;
 
         setTimeout(() => {
           if (label) {
@@ -1206,7 +1216,7 @@ function playUpgradeAnimation(chance, success) {
             label.style.color = success ? 'var(--success)' : 'var(--danger)';
           }
           setTimeout(resolve, 450);
-        }, durationMs + 30);
+        }, durationMs + 40);
       });
     });
   });
@@ -1221,10 +1231,8 @@ function updateUpgradeDial(chancePct) {
   if (p > 0 && p <= 1) p = p * 100;
   p = Math.max(0, Math.min(100, p));
   // Не крутим при простом обновлении шанса
-  if (!state.upgradeBusy) {
-    ring.style.transition = 'none';
-    ring.style.transform = 'rotate(0deg)';
-  }
+  ring.style.transition = 'none';
+  ring.style.transform = 'none';
   // green win sector then red — 0° сверху
   ring.style.background = `conic-gradient(
     from -90deg,

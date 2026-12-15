@@ -2002,17 +2002,17 @@ nav.nav {
   z-index: 2;
 }
 
-/* Апгрейд: крутится кольцо, указатель сверху фиксированный */
+/* Апгрейд: кольцо статичное, крутится стрелка */
 .up-dial-ring {
+  transform: none !important;
   transform-origin: center center;
-  will-change: transform;
 }
 .up-dial-arrow {
-  /* фиксированный указатель сверху — не анимируем */
-  transform: none !important;
   left: 50%;
   top: 50%;
   z-index: 4;
+  transform-origin: center center;
+  will-change: transform;
 }
 .up-dial-arrow::before {
   left: -8px;
@@ -2020,9 +2020,6 @@ nav.nav {
   border-left: 8px solid transparent;
   border-right: 8px solid transparent;
   border-bottom: 16px solid #f5c542;
-}
-.up-dial-arrow::after {
-  display: none;
 }
 
 .live-drop-src {

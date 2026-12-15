@@ -107,7 +107,7 @@ app.get('/api/me', auth, (req, res) => {
     isAdmin: !!user.is_admin,
     balance: user.balance,
     openedCount: user.opened_count,
-    inventory: user.inventory,
+    inventory: normalizeUserInventory(user).inventory,
     stats: user.stats || {},
     globalStats: store.getGlobalStats(),
     chances: store.getChances(),
