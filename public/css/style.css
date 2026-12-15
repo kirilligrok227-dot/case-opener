@@ -2001,3 +2001,42 @@ nav.nav {
   pointer-events: none;
   z-index: 2;
 }
+
+/* Апгрейд: крутится кольцо, указатель сверху фиксированный */
+.up-dial-ring {
+  transform-origin: center center;
+  will-change: transform;
+}
+.up-dial-arrow {
+  /* фиксированный указатель сверху — не анимируем */
+  transform: none !important;
+  left: 50%;
+  top: 50%;
+  z-index: 4;
+}
+.up-dial-arrow::before {
+  left: -8px;
+  top: -70px;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-bottom: 16px solid #f5c542;
+}
+.up-dial-arrow::after {
+  display: none;
+}
+
+.live-drop-src {
+  font-size: 9px;
+  font-weight: 700;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+.live-drop-src.case {
+  color: #7eb6ff;
+}
+.live-drop-src.upgrade {
+  color: #f0b429;
+}

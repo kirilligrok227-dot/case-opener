@@ -53,6 +53,9 @@ app.post('/api/register', (req, res) => {
   if (password.length < 4) return res.status(400).json({ error: 'Пароль минимум 4 символа' });
   if (!/^[a-zA-Z0-9_]+$/.test(username)) return res.status(400).json({ error: 'Логин: только буквы, цифры и _' });
 
+  if (String(username).toLowerCase() === 'admin') {
+    return res.status(400).json({ error: 'Этот логин зарезервирован' });
+  }
   if (store.findUserByUsername(username)) {
     return res.status(400).json({ error: 'Такой логин уже занят' });
   }
@@ -115,6 +118,73 @@ app.get('/api/me', auth, (req, res) => {
 });
 
 
+
+// ===== Profile =====
+app.get('/api/profile/check-username', auth, (req, res) => {
+  const username = String(req.query.username || '').trim();
+  if (username.length < 3 || username.length > 16) {
+    return res.json({ available: false, reason: 'Ник от 3 до 16 символов' });
+  }
+  if (!/^[A-Za-z0-9_а-яА-ЯёЁ]+$/.test(username)) {
+    return res.json({ available: false, reason: 'Только буквы, цифры и _' });
+  }
+  const me = store.findUserById(req.user.id);
+  const taken = store.findUserByUsername(username);
+  if (taken && (!me || taken.id !== me.id)) {
+    return res.json({ available: false, reason: 'Такой ник уже занят' });
+  }
+  if (username.toLowerCase() === 'admin' && !(me && me.is_admin)) {
+    return res.json({ available: false, reason: 'Этот ник зарезервирован' });
+  }
+  res.json({ available: true, reason: 'Ник свободен' });
+});
+
+app.post('/api/profile/username', auth, (req, res) => {
+  const username = String((req.body && req.body.username) || '').trim();
+  if (username.length < 3 || username.length > 16) {
+    return res.status(400).json({ error: 'Ник от 3 до 16 символов' });
+  }
+  if (!/^[A-Za-z0-9_а-яА-ЯёЁ]+$/.test(username)) {
+    return res.status(400).json({ error: 'Только буквы, цифры и _' });
+  }
+  const user = store.findUserById(req.user.id);
+  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+  if (user.is_admin) {
+    return res.status(400).json({ error: 'Админ не может сменить ник' });
+  }
+  if (username.toLowerCase() === 'admin') {
+    return res.status(400).json({ error: 'Этот ник зарезервирован' });
+  }
+  const taken = store.findUserByUsername(username);
+  if (taken && taken.id !== user.id) {
+    return res.status(400).json({ error: 'Такой ник уже занят' });
+  }
+  store.updateUser(user.id, { username });
+  const token = jwt.sign(
+    { id: user.id, username, isAdmin: !!user.is_admin },
+    JWT_SECRET,
+    { expiresIn: '30d' }
+  );
+  res.json({ username, token });
+});
+
+app.post('/api/profile/password', auth, (req, res) => {
+  const { currentPassword, newPassword } = req.body || {};
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: 'Укажите текущий и новый пароль' });
+  }
+  if (String(newPassword).length < 4) {
+    return res.status(400).json({ error: 'Новый пароль минимум 4 символа' });
+  }
+  const user = store.findUserById(req.user.id);
+  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+  if (!bcrypt.compareSync(String(currentPassword), user.password_hash)) {
+    return res.status(400).json({ error: 'Неверный текущий пароль' });
+  }
+  store.updateUser(user.id, { password_hash: bcrypt.hashSync(String(newPassword), 10) });
+  res.json({ ok: true });
+});
+
 // ===== Daily reward (00:00 MSK) =====
 app.post('/api/daily-claim', auth, (req, res) => {
   const user = store.findUserById(req.user.id);
@@ -162,7 +232,7 @@ app.post('/api/open-case', auth, (req, res) => {
   });
 
   store.recordOpen(user.id, wonSkin.rarity, wonSkin.statTrak);
-  store.addDrop(user.username, wonSkin);
+  store.addDrop(user.username, wonSkin, { source: 'case', caseName: caseData.name });
 
   const item = store.addInventoryItem(user.id, wonSkin);
   const updated = store.findUserById(user.id);
@@ -227,7 +297,7 @@ function buildUpgradeTargets(item) {
     if ((wearOrder[w.id] || 0) <= curWearIdx) continue;
     let price = Math.round(base.price * w.priceMult);
     if (isST) price = Math.round(price * STATTRAK_MULT);
-    if (price <= invPrice) continue; // только дороже текущего
+    if (!(price > invPrice)) continue; // только строго дороже
     targets.push({
       id: `${base.id}__wear_${w.id}${isST ? '_st' : ''}`,
       baseId: base.id,
@@ -247,7 +317,7 @@ function buildUpgradeTargets(item) {
     for (const w of WEAR_TIERS) {
       if ((wearOrder[w.id] || 0) < curWearIdx) continue;
       const price = Math.round(base.price * w.priceMult * STATTRAK_MULT);
-      if (price <= invPrice) continue;
+      if (!(price > invPrice)) continue;
       targets.push({
         id: `${base.id}__st_${w.id}`,
         baseId: base.id,
@@ -270,7 +340,7 @@ function buildUpgradeTargets(item) {
     if (sk.id === base.id) continue;
     // базовые варианты FT без ST
     const price = sk.price;
-    if (price <= invPrice || price > maxPrice) continue;
+    if (!(price > invPrice) || price > maxPrice) continue;
     targets.push({
       id: sk.id,
       baseId: sk.id,
@@ -317,19 +387,27 @@ app.post('/api/upgrade', auth, (req, res) => {
   if (!target) {
     return res.status(400).json({ error: 'Цель недоступна (должна быть дороже вашего скина)' });
   }
-  if (target.price <= item.price) {
+  if (Number(target.price) <= Number(item.price)) {
     return res.status(400).json({ error: 'Цель должна быть дороже вашего скина' });
   }
 
+  // Видимый шанс — без подкрутки (игрок не видит luck)
+  let displayChance = (item.price / Math.max(target.price, 1)) * 100;
+  if (displayChance > 95) displayChance = 95;
+  if (displayChance < 1) displayChance = 1;
+
+  // Реальный ролл — с персональным luck (только на сервере)
   const luck = Number(user.upgradeLuck) > 0 ? Number(user.upgradeLuck) : 1;
-  let chance = (item.price / Math.max(target.price, 1)) * 100 * luck;
-  if (chance > 95) chance = 95;
-  if (chance < 1) chance = 1;
+  let realChance = displayChance * luck;
+  if (realChance > 95) realChance = 95;
+  if (realChance < 1) realChance = 1;
 
   const roll = Math.random() * 100;
-  const success = roll < chance;
+  const success = roll < realChance;
 
   store.removeInventoryItem(user.id, inventoryId);
+
+  const displayRounded = Math.round(displayChance * 100) / 100;
 
   if (success) {
     const newSkin = {
@@ -342,17 +420,18 @@ app.post('/api/upgrade', auth, (req, res) => {
       wearName: target.wearName || 'После полевых испытаний',
       statTrak: !!target.statTrak
     };
-    // имя без двойного ST
     if (newSkin.statTrak && !/^StatTrak™/i.test(newSkin.name)) {
       newSkin.name = `StatTrak™ ${String(newSkin.name).replace(/^StatTrak™\s*/i, '')}`;
     }
     const added = store.addInventoryItem(user.id, newSkin);
     const updated = store.findUserById(user.id);
+    store.addDrop(user.username, {
+      ...newSkin,
+      skin_id: newSkin.id
+    }, { source: 'upgrade', chance: displayRounded });
     return res.json({
       success: true,
-      chance: Math.round(chance * 100) / 100,
-      roll: Math.round(roll * 100) / 100,
-      luck,
+      chance: displayRounded,
       item: added,
       inventory: updated.inventory,
       balance: updated.balance
@@ -362,9 +441,7 @@ app.post('/api/upgrade', auth, (req, res) => {
   const updated = store.findUserById(user.id);
   res.json({
     success: false,
-    chance: Math.round(chance * 100) / 100,
-    roll: Math.round(roll * 100) / 100,
-    luck,
+    chance: displayRounded,
     inventory: updated.inventory,
     balance: updated.balance
   });

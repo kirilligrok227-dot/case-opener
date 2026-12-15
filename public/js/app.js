@@ -155,14 +155,6 @@ function renderStats() {
   set('#g-covert', g.covert);
   set('#g-special', g.special);
 
-  const c = state.user.chances || {};
-  const pct = (v) => (v != null ? v + '%' : '—');
-  set('#ch-milspec', pct(c.milspec));
-  set('#ch-restricted', pct(c.restricted));
-  set('#ch-classified', pct(c.classified));
-  set('#ch-covert', pct(c.covert));
-  set('#ch-special', pct(c.special));
-  set('#ch-stattrak', pct(c.statTrak));
 }
 
 function renderCases() {
@@ -227,13 +219,14 @@ function setupNavigation() {
       if (target === 'inventory') renderInventory();
       if (target === 'cases') renderCases();
       if (target === 'leaderboard') loadLeaderboard();
-      if (target === 'admin') loadAdminBackup();
+      if (target === 'admin') { loadAdminBackup(); fillAdminGrantSelects(); }
       if (target === 'stats') renderStats();
       if (target === 'admin') renderAdminUsers();
       if (target === 'upgrade') renderUpgrade();
       if (target === 'trades') renderTradesPage();
       if (target === 'chat') startChat();
       else stopChatPolling();
+      if (target === 'profile') renderProfile();
       closeSideMenu();
     });
   });
@@ -250,6 +243,118 @@ function toggleSideMenu() {
   btn && btn.classList.toggle('open', open);
   menu.setAttribute('aria-hidden', open ? 'false' : 'true');
   document.body.style.overflow = open ? 'hidden' : '';
+}
+
+function openProfile() {
+  closeSideMenu();
+  $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.section === 'profile'));
+  $$('.section').forEach(s => s.classList.remove('active'));
+  $('#section-profile')?.classList.add('active');
+  renderProfile();
+}
+
+function renderProfile() {
+  if (!state.user) return;
+  const nameEl = $('#profile-username');
+  const idEl = $('#profile-id');
+  if (nameEl) nameEl.textContent = state.user.username;
+  if (idEl) idEl.textContent = state.user.id;
+  const input = $('#profile-new-username');
+  if (input) input.value = state.user.username || '';
+}
+
+let usernameCheckTimer = null;
+
+function scheduleUsernameCheck() {
+  const status = $('#profile-username-status');
+  const btn = $('#profile-save-username-btn');
+  if (status) {
+    status.textContent = 'Проверка…';
+    status.style.color = 'var(--text-muted)';
+  }
+  if (btn) btn.disabled = true;
+  clearTimeout(usernameCheckTimer);
+  usernameCheckTimer = setTimeout(checkUsernameAvailable, 400);
+}
+
+async function checkUsernameAvailable() {
+  const username = ($('#profile-new-username')?.value || '').trim();
+  const status = $('#profile-username-status');
+  const btn = $('#profile-save-username-btn');
+  if (!username) {
+    if (status) {
+      status.textContent = 'Введи ник';
+      status.style.color = 'var(--text-muted)';
+    }
+    if (btn) btn.disabled = true;
+    return false;
+  }
+  // свой текущий ник — ок
+  if (state.user && username.toLowerCase() === String(state.user.username).toLowerCase()) {
+    if (status) {
+      status.textContent = 'Это ваш текущий ник';
+      status.style.color = 'var(--text-muted)';
+    }
+    if (btn) btn.disabled = true;
+    return false;
+  }
+  try {
+    const data = await API.checkUsername(username);
+    if (status) {
+      status.textContent = data.reason || (data.available ? 'Ник свободен' : 'Ник занят');
+      status.style.color = data.available ? 'var(--success)' : 'var(--danger)';
+    }
+    if (btn) btn.disabled = !data.available;
+    return !!data.available;
+  } catch (err) {
+    if (status) {
+      status.textContent = err.message || 'Ошибка проверки';
+      status.style.color = 'var(--danger)';
+    }
+    if (btn) btn.disabled = true;
+    return false;
+  }
+}
+
+async function changeUsername() {
+  const username = ($('#profile-new-username')?.value || '').trim();
+  if (!username) return showToast('Введи ник', 'error');
+  const ok = await checkUsernameAvailable();
+  if (!ok) return showToast('Ник недоступен', 'error');
+  try {
+    const data = await API.changeUsername(username);
+    if (data.token) API.setToken(data.token);
+    state.user.username = data.username;
+    const header = $('#header-username');
+    if (header) header.textContent = data.username;
+    renderProfile();
+    showToast('Ник обновлён', 'success');
+    const status = $('#profile-username-status');
+    if (status) {
+      status.textContent = 'Ник сохранён';
+      status.style.color = 'var(--success)';
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function changePassword() {
+  const cur = $('#profile-current-password')?.value || '';
+  const n1 = $('#profile-new-password')?.value || '';
+  const n2 = $('#profile-new-password2')?.value || '';
+  if (!cur || !n1) return showToast('Заполни поля', 'error');
+  if (n1 !== n2) return showToast('Новые пароли не совпадают', 'error');
+  if (n1.length < 4) return showToast('Пароль минимум 4 символа', 'error');
+  try {
+    await API.changePassword(cur, n1);
+    $('#profile-current-password').value = '';
+    $('#profile-new-password').value = '';
+    $('#profile-new-password2').value = '';
+    showToast('Пароль изменён', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 function closeSideMenu() {
@@ -429,7 +534,9 @@ function startReelAnimation(wonSkin) {
 
   reel.innerHTML = items.map((skin, idx) => {
     const rarity = RARITIES[skin.rarity] || { color: '#888' };
-    const label = (skin.name || '').split('|')[0].trim();
+    // Без StatTrak на барабане — интрига до результата
+    const rawName = (skin.baseName || skin.name || '').replace(/^StatTrak™\s*/i, '');
+    const label = rawName.split('|')[0].trim();
     return `
       <div class="reel-item" data-idx="${idx}">
         <img src="${getSkinImage(skin)}" alt="" />
@@ -595,6 +702,100 @@ async function renderAdminUsers() {
   }
 }
 
+
+const ADMIN_WEAR = {
+  bs: { id: 'bs', name: 'Закалённое в боях', priceMult: 0.55 },
+  ww: { id: 'ww', name: 'Поношенное', priceMult: 0.75 },
+  ft: { id: 'ft', name: 'После полевых испытаний', priceMult: 1.00 },
+  mw: { id: 'mw', name: 'Немного поношенное', priceMult: 1.20 },
+  fn: { id: 'fn', name: 'Прямо с завода', priceMult: 1.45 }
+};
+const ADMIN_ST_MULT = 2.5;
+
+function getCatalogSkins() {
+  const map = new Map();
+  for (const c of (CASES || [])) {
+    for (const s of (c.skins || [])) {
+      if (!map.has(s.id)) map.set(s.id, s);
+    }
+  }
+  return [...map.values()].sort((a, b) => b.price - a.price);
+}
+
+function fillAdminGrantSelects() {
+  const skins = getCatalogSkins();
+  const opts = skins.map(s =>
+    `<option value="${s.id}">${s.name} · ${s.price} 🪙 · ${s.rarity}</option>`
+  ).join('');
+  const a = $('#admin-grant-skin');
+  const b = $('#admin-self-grant-skin');
+  if (a) a.innerHTML = opts;
+  if (b) b.innerHTML = opts;
+}
+
+function buildGrantSkinPayload(skinId, wearId, isST) {
+  const base = getCatalogSkins().find(s => s.id === skinId);
+  if (!base) throw new Error('Скин не найден');
+  const wear = ADMIN_WEAR[wearId] || ADMIN_WEAR.ft;
+  let price = Math.round(base.price * wear.priceMult);
+  if (isST) price = Math.round(price * ADMIN_ST_MULT);
+  const name = isST ? `StatTrak™ ${base.name}` : base.name;
+  return {
+    id: base.id,
+    name,
+    weapon: base.weapon,
+    rarity: base.rarity,
+    price,
+    wear: wear.id,
+    wearName: wear.name,
+    statTrak: !!isST
+  };
+}
+
+async function adminGrantSelectedSkin() {
+  const userId = state.adminSelectedUser?.id;
+  if (!userId) return;
+  try {
+    const skinId = $('#admin-grant-skin')?.value;
+    const wearId = $('#admin-grant-wear')?.value || 'ft';
+    const isST = !!$('#admin-grant-st')?.checked;
+    const payload = buildGrantSkinPayload(skinId, wearId, isST);
+    await API.addInventoryItem(userId, payload);
+    showToast('Скин выдан', 'success');
+    openAdminUser(userId);
+    // если выдали себе — обновить свой инвентарь
+    if (state.user && state.user.id === userId) {
+      const me = await API.me();
+      state.user.inventory = me.inventory;
+      renderInventory();
+      renderStats();
+    }
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+async function adminGrantSkinToSelf() {
+  if (!state.user?.id) return;
+  try {
+    const skinId = $('#admin-self-grant-skin')?.value;
+    const wearId = $('#admin-self-grant-wear')?.value || 'ft';
+    const isST = !!$('#admin-self-grant-st')?.checked;
+    const payload = buildGrantSkinPayload(skinId, wearId, isST);
+    await API.addInventoryItem(state.user.id, payload);
+    const me = await API.me();
+    state.user.inventory = me.inventory;
+    state.user.balance = me.balance;
+    renderInventory();
+    renderStats();
+    renderBalance();
+    showToast('Скин добавлен в ваш инвентарь', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+
 async function openAdminUser(userId) {
   try {
     const user = await API.getUser(userId);
@@ -629,6 +830,7 @@ async function openAdminUser(userId) {
       ? 'Обычный шанс апгрейда (×1)'
       : `Персональный множитель апгрейда: ×${luck}`;
 
+    fillAdminGrantSelects();
     const invEl = $('#admin-user-inventory');
     if (!user.inventory.length) {
       invEl.innerHTML = '<p style="color:var(--text-muted)">Инвентарь пуст</p>';
@@ -945,15 +1147,17 @@ async function doUpgrade() {
 
 function playUpgradeAnimation(chance, success) {
   return new Promise((resolve) => {
-    const arrow = $('#up-dial-arrow');
+    const ring = $('#up-dial-ring');
     const label = $('#upgrade-anim-label');
-    if (!arrow) {
+    if (!ring) {
       resolve();
       return;
     }
 
-    // chance с сервера в процентах (1–95)
-    const winPct = Math.max(1, Math.min(95, Number(chance) || 1));
+    // chance: проценты 1–95 (если вдруг пришло 0.xx — переведём)
+    let winPct = Number(chance) || 1;
+    if (winPct > 0 && winPct <= 1) winPct = winPct * 100;
+    winPct = Math.max(1, Math.min(95, winPct));
     updateUpgradeDial(winPct);
 
     if (label) {
@@ -962,45 +1166,47 @@ function playUpgradeAnimation(chance, success) {
       label.style.color = 'var(--text-muted)';
     }
 
-    // Кольцо: conic-gradient from -90deg → 0° градиента = ВЕРХ, дальше по часовой.
-    // Стрелка rotate(0) тоже смотрит вверх. landDeg — угол острия от верха по часовой.
+    // Фиксированный указатель СВЕРХУ. Крутится КОЛЬЦО.
+    // В локальных координатах кольца: 0° = начало зелёной зоны (верх при rotate 0).
+    // После rotate(R) по часовой под верхним указателем оказывается локальный угол:
+    // local = (360 - R%360) % 360
     const greenDeg = (winPct / 100) * 360;
-    let landDeg;
+    let landLocal;
     if (success) {
-      // строго внутри зелёной зоны (отступ 8% зоны от краёв)
-      const pad = Math.min(greenDeg * 0.08, 8);
+      const pad = Math.max(3, Math.min(greenDeg * 0.12, 12));
       const lo = pad;
-      const hi = Math.max(pad + 1, greenDeg - pad);
-      landDeg = lo + Math.random() * (hi - lo);
+      const hi = Math.max(lo + 2, greenDeg - pad);
+      landLocal = lo + Math.random() * (hi - lo);
     } else {
-      // строго в красной зоне
       const redSize = 360 - greenDeg;
-      const pad = Math.min(redSize * 0.08, 8);
+      const pad = Math.max(3, Math.min(redSize * 0.12, 12));
       const lo = greenDeg + pad;
-      const hi = Math.max(lo + 1, 360 - pad);
-      landDeg = lo + Math.random() * (hi - lo);
+      const hi = Math.max(lo + 2, 360 - pad);
+      landLocal = lo + Math.random() * (hi - lo);
     }
 
-    const spins = 7 + Math.floor(Math.random() * 4); // 7–10 оборотов
-    const finalDeg = spins * 360 + landDeg;
-    const durationMs = 5500 + Math.floor(Math.random() * 900);
+    // R%360 = (360 - landLocal) % 360  → под указателем landLocal
+    const endMod = (360 - landLocal) % 360;
+    const spins = 8 + Math.floor(Math.random() * 5); // 8–12 оборотов
+    const finalDeg = spins * 360 + endMod;
+    const durationMs = 5800 + Math.floor(Math.random() * 1000);
 
-    arrow.style.transition = 'none';
-    arrow.style.transform = 'rotate(0deg)';
-    void arrow.offsetWidth;
+    ring.style.transition = 'none';
+    ring.style.transform = 'rotate(0deg)';
+    void ring.offsetWidth;
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        arrow.style.transition = `transform ${durationMs}ms cubic-bezier(0.07, 0.6, 0.1, 1)`;
-        arrow.style.transform = `rotate(${finalDeg}deg)`;
+        ring.style.transition = `transform ${durationMs}ms cubic-bezier(0.06, 0.55, 0.1, 1)`;
+        ring.style.transform = `rotate(${finalDeg}deg)`;
 
         setTimeout(() => {
           if (label) {
             label.textContent = success ? 'Успех!' : 'Мимо';
             label.style.color = success ? 'var(--success)' : 'var(--danger)';
           }
-          setTimeout(resolve, 500);
-        }, durationMs + 40);
+          setTimeout(resolve, 450);
+        }, durationMs + 30);
       });
     });
   });
@@ -1011,8 +1217,15 @@ function updateUpgradeDial(chancePct) {
   const chanceEl = $('#upgrade-chance');
   const sub = $('#up-dial-sub');
   if (!ring) return;
-  const p = Math.max(0, Math.min(100, Number(chancePct) || 0));
-  // green win sector then red
+  let p = Number(chancePct) || 0;
+  if (p > 0 && p <= 1) p = p * 100;
+  p = Math.max(0, Math.min(100, p));
+  // Не крутим при простом обновлении шанса
+  if (!state.upgradeBusy) {
+    ring.style.transition = 'none';
+    ring.style.transform = 'rotate(0deg)';
+  }
+  // green win sector then red — 0° сверху
   ring.style.background = `conic-gradient(
     from -90deg,
     rgba(61, 214, 140, 0.95) 0deg ${p * 3.6}deg,
@@ -1511,13 +1724,24 @@ function renderLiveDrops(drops) {
     return;
   }
   track.innerHTML = drops.map(d => {
-    const rarity = RARITIES[d.rarity] || { color: '#888', name: d.rarity };
+    const rarity = RARITIES[d.rarity] || { color: '#888' };
     const img = getSkinImage(d);
+    let srcLine = '';
+    if (d.source === 'upgrade') {
+      let ch = d.chance != null ? Number(d.chance) : null;
+      if (ch != null && ch > 0 && ch <= 1) ch = ch * 100;
+      const chShow = ch != null ? ch.toFixed(1) + '%' : '—';
+      srcLine = `<div class="live-drop-src upgrade">⬆ Апгрейд · ${chShow}</div>`;
+    } else {
+      const cname = d.caseName || 'Кейс';
+      srcLine = `<div class="live-drop-src case">📦 ${escapeHtml(cname)}</div>`;
+    }
     return `<div class="live-drop" style="border-color:${rarity.color}">
       <img src="${img}" alt="" />
       <div class="live-drop-info">
         <div class="live-drop-user">${escapeHtml(d.username)}</div>
         <div class="live-drop-name">${escapeHtml(d.name)}</div>
+        ${srcLine}
         <div class="live-drop-price" style="color:${rarity.color}">${Number(d.price).toLocaleString('ru-RU')} 🪙</div>
       </div>
     </div>`;

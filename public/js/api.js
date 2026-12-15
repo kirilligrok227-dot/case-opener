@@ -123,6 +123,15 @@ const API = {
   clearChat() {
     return this.request('DELETE', '/chat');
   },
+  changeUsername(username) {
+    return this.request('POST', '/profile/username', { username });
+  },
+  checkUsername(username) {
+    return this.request('GET', '/profile/check-username?username=' + encodeURIComponent(username));
+  },
+  changePassword(currentPassword, newPassword) {
+    return this.request('POST', '/profile/password', { currentPassword, newPassword });
+  },
   getBackups() {
     return this.request('GET', '/admin/backups');
   },

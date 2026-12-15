@@ -391,7 +391,7 @@ const store = {
     save(db);
   },
 
-  addDrop(username, skin) {
+  addDrop(username, skin, meta = {}) {
     if (!db.recentDrops) db.recentDrops = [];
     const drop = {
       id: Date.now() + Math.floor(Math.random() * 1000),
@@ -403,6 +403,9 @@ const store = {
       wearName: skin.wearName || '',
       statTrak: !!skin.statTrak,
       skin_id: skin.skin_id || skin.id || null,
+      source: meta.source || 'case', // case | upgrade
+      caseName: meta.caseName || null,
+      chance: meta.chance != null ? Number(meta.chance) : null,
       created_at: new Date().toISOString()
     };
     db.recentDrops.unshift(drop);

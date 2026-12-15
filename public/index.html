@@ -154,16 +154,17 @@
     <div id="side-menu-overlay" class="side-menu-overlay" onclick="closeSideMenu()"></div>
     <aside id="side-menu" class="side-menu" aria-hidden="true">
       <div class="side-menu-head">
-        <div class="side-menu-user">
+        <div class="side-menu-user" onclick="openProfile()" style="cursor:pointer" title="Открыть профиль">
           <div class="side-menu-avatar">👤</div>
           <div>
             <div class="side-menu-name" id="header-username">—</div>
-            <div class="side-menu-sub">профиль</div>
+            <div class="side-menu-sub">нажми · профиль</div>
           </div>
         </div>
         <button class="side-menu-close" onclick="closeSideMenu()" aria-label="Закрыть">✕</button>
       </div>
       <nav class="side-menu-nav">
+        <button class="nav-btn" data-section="profile"><span class="nav-ico">👤</span> Профиль</button>
         <button class="nav-btn active" data-section="cases"><span class="nav-ico">📦</span> Кейсы</button>
         <button class="nav-btn" data-section="inventory"><span class="nav-ico">🎒</span> Инвентарь</button>
         <button class="nav-btn" data-section="upgrade"><span class="nav-ico">⬆️</span> Апгрейд</button>
@@ -194,6 +195,30 @@
     </div>
 
     <main class="content">
+      <section id="section-profile" class="section">
+        <h2 class="section-title">Профиль</h2>
+        <div class="odds-card" style="margin-bottom:14px;text-align:center">
+          <div class="side-menu-avatar" style="width:56px;height:56px;font-size:28px;margin:0 auto 10px">👤</div>
+          <div style="font-size:18px;font-weight:800" id="profile-username">—</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:4px">ID: <span id="profile-id">—</span></div>
+        </div>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Сменить ник</div>
+          <input class="auth-input" id="profile-new-username" type="text" placeholder="Новый ник (3–16)" maxlength="16" oninput="scheduleUsernameCheck()" />
+          <div id="profile-username-status" style="font-size:12px;margin-top:6px;color:var(--text-muted)">Проверка уникальности…</div>
+          <button class="btn btn-primary" style="margin-top:10px" id="profile-save-username-btn" onclick="changeUsername()">Сохранить ник</button>
+        </div>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Сменить пароль</div>
+          <input class="auth-input" id="profile-current-password" type="password" placeholder="Текущий пароль" />
+          <input class="auth-input" id="profile-new-password" type="password" placeholder="Новый пароль (мин. 4)" style="margin-top:8px" />
+          <input class="auth-input" id="profile-new-password2" type="password" placeholder="Повтор нового пароля" style="margin-top:8px" />
+          <button class="btn btn-primary" style="margin-top:10px" onclick="changePassword()">Сохранить пароль</button>
+        </div>
+      </section>
+
       <section id="section-cases" class="section active">
         <div class="cases-grid" id="cases-list"></div>
       </section>
@@ -367,15 +392,6 @@
           <div class="odds-row"><span><span class="dot" style="background:#e4ae39"></span>★ Rare Special</span><span id="g-special">0</span></div>
         </div>
 
-        <div class="odds-card">
-          <div class="title">Текущие шансы</div>
-          <div class="odds-row"><span><span class="dot" style="background:#4b69ff"></span>Mil-Spec</span><span id="ch-milspec">—</span></div>
-          <div class="odds-row"><span><span class="dot" style="background:#8847ff"></span>Restricted</span><span id="ch-restricted">—</span></div>
-          <div class="odds-row"><span><span class="dot" style="background:#d32ce6"></span>Classified</span><span id="ch-classified">—</span></div>
-          <div class="odds-row"><span><span class="dot" style="background:#eb4b4b"></span>Covert</span><span id="ch-covert">—</span></div>
-          <div class="odds-row"><span><span class="dot" style="background:#e4ae39"></span>★ Rare Special</span><span id="ch-special">—</span></div>
-          <div class="odds-row"><span><span class="dot" style="background:#e89b3c"></span>StatTrak™</span><span id="ch-stattrak">—</span></div>
-        </div>
       </section>
 
       <!-- Admin list -->
@@ -397,6 +413,25 @@
           <div id="admin-backup-list" style="font-size:12px"></div>
         </div>
         <button class="btn btn-secondary" style="margin-bottom:16px" onclick="adminOpenChances()">⚙️ Настроить шансы</button>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Выдать скин себе</div>
+          <select class="auth-input" id="admin-self-grant-skin" style="margin-bottom:8px"></select>
+          <div style="display:flex;gap:8px;margin-bottom:8px">
+            <select class="auth-input" id="admin-self-grant-wear" style="flex:1;margin:0">
+              <option value="bs">Закалённое в боях</option>
+              <option value="ww">Поношенное</option>
+              <option value="ft" selected>После полевых испытаний</option>
+              <option value="mw">Немного поношенное</option>
+              <option value="fn">Прямо с завода</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap">
+              <input type="checkbox" id="admin-self-grant-st" /> StatTrak™
+            </label>
+          </div>
+          <button class="btn btn-gold" onclick="adminGrantSkinToSelf()">Выдать себе</button>
+        </div>
+
         <h3 style="font-size:15px;margin-bottom:12px">Пользователи</h3>
         <div id="admin-users-list"></div>
       </section>
@@ -482,6 +517,25 @@
             <button class="btn btn-primary" style="width:auto;padding:12px 18px" onclick="adminSaveUpgradeLuck()">Сохранить</button>
           </div>
           <p id="admin-luck-status" style="font-size:12px;color:var(--text-muted);margin-top:8px"></p>
+        </div>
+
+        <div class="odds-card" style="margin-bottom:14px">
+          <div class="title">Выдать скин</div>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px">Себе или этому игроку — из каталога кейсов</p>
+          <select class="auth-input" id="admin-grant-skin" style="margin-bottom:8px"></select>
+          <div style="display:flex;gap:8px;margin-bottom:8px">
+            <select class="auth-input" id="admin-grant-wear" style="flex:1;margin:0">
+              <option value="bs">Закалённое в боях</option>
+              <option value="ww">Поношенное</option>
+              <option value="ft" selected>После полевых испытаний</option>
+              <option value="mw">Немного поношенное</option>
+              <option value="fn">Прямо с завода</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap">
+              <input type="checkbox" id="admin-grant-st" /> StatTrak™
+            </label>
+          </div>
+          <button class="btn btn-gold" onclick="adminGrantSelectedSkin()">Выдать скин</button>
         </div>
 
         <h3 style="font-size:15px;margin-bottom:12px">Инвентарь</h3>
