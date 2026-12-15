@@ -1973,3 +1973,31 @@ nav.nav {
   color: #ffb020;
   margin-bottom: 8px;
 }
+
+.chat-mention {
+  color: var(--accent);
+  font-weight: 800;
+  background: rgba(91,156,255,0.12);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+.chat-mention.me {
+  color: #f0b429;
+  background: rgba(240,180,41,0.15);
+}
+
+.menu-btn {
+  position: relative;
+}
+.menu-notify-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff4d4f;
+  box-shadow: 0 0 0 2px rgba(10, 14, 22, 0.95), 0 0 10px rgba(255, 77, 79, 0.7);
+  pointer-events: none;
+  z-index: 2;
+}

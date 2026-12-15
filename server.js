@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'case-opener-secret-change-me-in-production-2026';
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 function auth(req, res, next) {
@@ -109,7 +109,8 @@ app.get('/api/me', auth, (req, res) => {
     globalStats: store.getGlobalStats(),
     chances: store.getChances(),
     dailyAvailable: canClaimDaily(user),
-    lastDailyClaim: user.lastDailyClaim || null
+    lastDailyClaim: user.lastDailyClaim || null,
+    unreadMentions: user.unreadMentions || 0
   });
 });
 
@@ -203,39 +204,34 @@ app.post('/api/sell-all', auth, (req, res) => {
 
 
 // ===== Upgrade =====
-app.get('/api/upgrade/targets', auth, (req, res) => {
-  const inventoryId = Number(req.query.inventoryId) || 0;
-  const user = store.findUserById(req.user.id);
-  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
-  const item = (user.inventory || []).find(i => i.id === inventoryId);
-  if (!item) return res.json([]);
-
+// ===== Upgrade =====
+function buildUpgradeTargets(item) {
   const base = findBaseSkin(item.skin_id) || {
-    id: item.skin_id,
-    name: item.name.replace(/^StatTrak™\s*/i, ''),
+    id: item.skin_id || item.id,
+    name: String(item.name || '').replace(/^StatTrak™\s*/i, ''),
     weapon: item.weapon,
     rarity: item.rarity,
-    price: item.price
+    price: Number(item.price) || 0
   };
 
   const wearOrder = { bs: 0, ww: 1, ft: 2, mw: 3, fn: 4 };
   const curWear = item.wear || 'ft';
   const curWearIdx = wearOrder[curWear] != null ? wearOrder[curWear] : 2;
   const isST = !!item.statTrak;
-
+  const invPrice = Number(item.price) || 0;
   const targets = [];
 
-  // 1) Тот же скин, но лучше износ
+  // 1) Тот же скин, лучше износ
   for (const w of WEAR_TIERS) {
     if ((wearOrder[w.id] || 0) <= curWearIdx) continue;
     let price = Math.round(base.price * w.priceMult);
     if (isST) price = Math.round(price * STATTRAK_MULT);
-    const name = isST ? `StatTrak™ ${base.name}` : base.name;
+    if (price <= invPrice) continue; // только дороже текущего
     targets.push({
       id: `${base.id}__wear_${w.id}${isST ? '_st' : ''}`,
       baseId: base.id,
-      name,
+      name: isST ? `StatTrak™ ${base.name}` : base.name,
       weapon: base.weapon,
       rarity: base.rarity,
       price,
@@ -246,11 +242,12 @@ app.get('/api/upgrade/targets', auth, (req, res) => {
     });
   }
 
-  // 2) Тот же скин + StatTrak (если ещё нет), тот же или лучше износ
+  // 2) StatTrak варианты (если ещё нет ST)
   if (!isST) {
     for (const w of WEAR_TIERS) {
-      if ((wearOrder[w.id] || 0) < curWearIdx) continue; // не хуже текущего
+      if ((wearOrder[w.id] || 0) < curWearIdx) continue;
       const price = Math.round(base.price * w.priceMult * STATTRAK_MULT);
+      if (price <= invPrice) continue;
       targets.push({
         id: `${base.id}__st_${w.id}`,
         baseId: base.id,
@@ -266,19 +263,21 @@ app.get('/api/upgrade/targets', auth, (req, res) => {
     }
   }
 
-  // 3) Другие скины дороже по базе (как раньше), износ FT без ST
+  // 3) Другие скины — только если дороже цены в инвентаре
   const MAX_MULT = 8;
-  const maxPrice = base.price * MAX_MULT;
-  for (const s of getAllBaseSkins()) {
-    if (s.id === base.id) continue;
-    if (s.price <= base.price || s.price > maxPrice) continue;
+  const maxPrice = Math.max(invPrice, base.price) * MAX_MULT;
+  for (const sk of getAllBaseSkins()) {
+    if (sk.id === base.id) continue;
+    // базовые варианты FT без ST
+    const price = sk.price;
+    if (price <= invPrice || price > maxPrice) continue;
     targets.push({
-      id: s.id,
-      baseId: s.id,
-      name: s.name,
-      weapon: s.weapon,
-      rarity: s.rarity,
-      price: s.price,
+      id: sk.id,
+      baseId: sk.id,
+      name: sk.name,
+      weapon: sk.weapon,
+      rarity: sk.rarity,
+      price,
       wear: 'ft',
       wearName: 'После полевых испытаний',
       statTrak: false,
@@ -287,7 +286,18 @@ app.get('/api/upgrade/targets', auth, (req, res) => {
   }
 
   targets.sort((a, b) => a.price - b.price);
-  res.json(targets);
+  return targets;
+}
+
+app.get('/api/upgrade/targets', auth, (req, res) => {
+  const inventoryId = Number(req.query.inventoryId) || 0;
+  const user = store.findUserById(req.user.id);
+  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+  const item = (user.inventory || []).find(i => i.id === inventoryId);
+  if (!item) return res.json([]);
+
+  res.json(buildUpgradeTargets(item));
 });
 
 app.post('/api/upgrade', auth, (req, res) => {
@@ -302,66 +312,13 @@ app.post('/api/upgrade', auth, (req, res) => {
   const item = (user.inventory || []).find(i => i.id === Number(inventoryId));
   if (!item) return res.status(404).json({ error: 'Предмет не найден в инвентаре' });
 
-  // Собираем допустимые цели так же, как в GET
-  const base = findBaseSkin(item.skin_id) || {
-    id: item.skin_id,
-    name: String(item.name || '').replace(/^StatTrak™\s*/i, ''),
-    weapon: item.weapon,
-    rarity: item.rarity,
-    price: item.price
-  };
-  const wearOrder = { bs: 0, ww: 1, ft: 2, mw: 3, fn: 4 };
-  const curWearIdx = wearOrder[item.wear] != null ? wearOrder[item.wear] : 2;
-  const isST = !!item.statTrak;
-
-  let target = null;
-  const tid = String(targetSkinId);
-
-  // wear / stattrak virtual targets
-  if (tid.includes('__wear_') || tid.includes('__st_')) {
-    const st = tid.includes('_st') || tid.includes('__st_');
-    const wearId = (tid.match(/wear_([a-z]+)/) || tid.match(/__st_([a-z]+)/) || [])[1];
-    const w = WEAR_TIERS.find(x => x.id === wearId);
-    if (w) {
-      if (tid.includes('__wear_') && (wearOrder[w.id] || 0) <= curWearIdx) {
-        return res.status(400).json({ error: 'Нужен более хороший износ' });
-      }
-      if (tid.includes('__st_') && isST) {
-        return res.status(400).json({ error: 'Уже StatTrak' });
-      }
-      let price = Math.round(base.price * w.priceMult);
-      if (st || tid.includes('__st_')) price = Math.round(price * STATTRAK_MULT);
-      const wantST = st || tid.includes('__st_');
-      target = {
-        id: base.id,
-        name: wantST ? `StatTrak™ ${base.name}` : base.name,
-        weapon: base.weapon,
-        rarity: base.rarity,
-        price,
-        wear: w.id,
-        wearName: w.name,
-        statTrak: wantST
-      };
-    }
-  } else {
-    const cat = findBaseSkin(tid);
-    if (cat && cat.price > base.price) {
-      target = {
-        id: cat.id,
-        name: cat.name,
-        weapon: cat.weapon,
-        rarity: cat.rarity,
-        price: cat.price,
-        wear: 'ft',
-        wearName: 'После полевых испытаний',
-        statTrak: false
-      };
-    }
+  const targets = buildUpgradeTargets(item);
+  const target = targets.find(t => String(t.id) === String(targetSkinId));
+  if (!target) {
+    return res.status(400).json({ error: 'Цель недоступна (должна быть дороже вашего скина)' });
   }
-
-  if (!target) return res.status(400).json({ error: 'Цель не найдена' });
-  if (target.price <= item.price && target.id === base.id && target.wear === item.wear && !!target.statTrak === isST) {
-    return res.status(400).json({ error: 'Цель не улучшает предмет' });
+  if (target.price <= item.price) {
+    return res.status(400).json({ error: 'Цель должна быть дороже вашего скина' });
   }
 
   const luck = Number(user.upgradeLuck) > 0 ? Number(user.upgradeLuck) : 1;
@@ -376,15 +333,19 @@ app.post('/api/upgrade', auth, (req, res) => {
 
   if (success) {
     const newSkin = {
-      id: target.id,
+      id: target.baseId || target.id,
       name: target.name,
       weapon: target.weapon,
       rarity: target.rarity,
       price: target.price,
-      wear: target.wear,
-      wearName: target.wearName,
+      wear: target.wear || 'ft',
+      wearName: target.wearName || 'После полевых испытаний',
       statTrak: !!target.statTrak
     };
+    // имя без двойного ST
+    if (newSkin.statTrak && !/^StatTrak™/i.test(newSkin.name)) {
+      newSkin.name = `StatTrak™ ${String(newSkin.name).replace(/^StatTrak™\s*/i, '')}`;
+    }
     const added = store.addInventoryItem(user.id, newSkin);
     const updated = store.findUserById(user.id);
     return res.json({
@@ -408,6 +369,7 @@ app.post('/api/upgrade', auth, (req, res) => {
     balance: updated.balance
   });
 });
+
 
 // ===== Admin =====
 app.get('/api/admin/users', auth, adminOnly, (req, res) => {
@@ -539,7 +501,16 @@ app.post('/api/admin/chances/reset', auth, adminOnly, (req, res) => {
 
 // ===== Chat =====
 app.get('/api/chat', auth, (req, res) => {
-  res.json(store.getMessages(80));
+  // открытие чата сбрасывает упоминания
+  store.clearMentions(req.user.id);
+  res.json({
+    messages: store.getMessages(80),
+    unreadMentions: 0
+  });
+});
+
+app.get('/api/chat/mentions', auth, (req, res) => {
+  res.json({ unreadMentions: store.getUnreadMentions(req.user.id) });
 });
 
 app.post('/api/chat', auth, (req, res) => {
@@ -548,6 +519,12 @@ app.post('/api/chat', auth, (req, res) => {
   if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
   const msg = store.addMessage(user.id, user.username, text);
   if (!msg) return res.status(400).json({ error: 'Пустое сообщение (макс. 200 символов)' });
+
+  // @ник @Ник
+  const tags = String(text).match(/@([A-Za-z0-9_а-яА-ЯёЁ]{2,20})/g) || [];
+  const names = tags.map(t => t.slice(1));
+  const mentioned = store.addMentionsForUsernames(user.id, names);
+  msg.mentions = mentioned;
   res.json(msg);
 });
 

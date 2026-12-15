@@ -54,6 +54,7 @@ function showApp() {
   if (adminBtn) adminBtn.style.display = state.user?.isAdmin ? 'block' : 'none';
   updateDailyBanner();
   startLiveDrops();
+  updateChatBadge(state.user.unreadMentions || 0);
 }
 
 function renderAll() {
@@ -844,7 +845,8 @@ async function selectUpgradeItem(id) {
 
   try {
     const targets = await API.getUpgradeTargets(item.id);
-    state.upgradeTargets = targets;
+    // клиентский фильтр: только дороже текущего предмета
+    state.upgradeTargets = (targets || []).filter(t => Number(t.price) > Number(item.price));
     const box = $('#upgrade-target-list');
     if (!targets.length) {
       box.innerHTML = '<p class="upgrade-hint">Нет более дорогих скинов</p>';
@@ -950,6 +952,7 @@ function playUpgradeAnimation(chance, success) {
       return;
     }
 
+    // chance с сервера в процентах (1–95)
     const winPct = Math.max(1, Math.min(95, Number(chance) || 1));
     updateUpgradeDial(winPct);
 
@@ -959,24 +962,28 @@ function playUpgradeAnimation(chance, success) {
       label.style.color = 'var(--text-muted)';
     }
 
-    // Кольцо: 0° = верх, дальше по часовой. Зелёная зона = шанс.
-    // Стрелка указывает "вверх" при 0deg; landDeg — куда остановится остриё.
+    // Кольцо: conic-gradient from -90deg → 0° градиента = ВЕРХ, дальше по часовой.
+    // Стрелка rotate(0) тоже смотрит вверх. landDeg — угол острия от верха по часовой.
+    const greenDeg = (winPct / 100) * 360;
     let landDeg;
     if (success) {
-      // внутри зелёной зоны, с небольшим отступом от краёв
-      const span = Math.max(2, winPct - 2);
-      landDeg = 1 + Math.random() * span;
-      landDeg = (landDeg / 100) * 360;
+      // строго внутри зелёной зоны (отступ 8% зоны от краёв)
+      const pad = Math.min(greenDeg * 0.08, 8);
+      const lo = pad;
+      const hi = Math.max(pad + 1, greenDeg - pad);
+      landDeg = lo + Math.random() * (hi - lo);
     } else {
-      const start = winPct;
-      const span = Math.max(2, 100 - winPct - 1);
-      landDeg = ((start + 1 + Math.random() * span) / 100) * 360;
+      // строго в красной зоне
+      const redSize = 360 - greenDeg;
+      const pad = Math.min(redSize * 0.08, 8);
+      const lo = greenDeg + pad;
+      const hi = Math.max(lo + 1, 360 - pad);
+      landDeg = lo + Math.random() * (hi - lo);
     }
 
-    // 6–10 полных оборотов — долго крутится, результат не считывается сразу
-    const spins = 6 + Math.floor(Math.random() * 5);
+    const spins = 7 + Math.floor(Math.random() * 4); // 7–10 оборотов
     const finalDeg = spins * 360 + landDeg;
-    const durationMs = 5200 + Math.floor(Math.random() * 800);
+    const durationMs = 5500 + Math.floor(Math.random() * 900);
 
     arrow.style.transition = 'none';
     arrow.style.transform = 'rotate(0deg)';
@@ -984,7 +991,7 @@ function playUpgradeAnimation(chance, success) {
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        arrow.style.transition = `transform ${durationMs}ms cubic-bezier(0.08, 0.65, 0.12, 1)`;
+        arrow.style.transition = `transform ${durationMs}ms cubic-bezier(0.07, 0.6, 0.1, 1)`;
         arrow.style.transform = `rotate(${finalDeg}deg)`;
 
         setTimeout(() => {
@@ -992,8 +999,8 @@ function playUpgradeAnimation(chance, success) {
             label.textContent = success ? 'Успех!' : 'Мимо';
             label.style.color = success ? 'var(--success)' : 'var(--danger)';
           }
-          setTimeout(resolve, 550);
-        }, durationMs + 50);
+          setTimeout(resolve, 500);
+        }, durationMs + 40);
       });
     });
   });
@@ -1195,6 +1202,17 @@ function renderTradeItemsGrid(items, emptyText) {
   }).join('')}</div>`;
 }
 
+
+function updateMenuNotifyDot() {
+  const dot = $('#menu-notify-dot');
+  if (!dot) return;
+  const trades = $('#trades-badge');
+  const chat = $('#chat-badge');
+  const tradesOn = trades && trades.style.display !== 'none' && Number(trades.textContent) > 0;
+  const chatOn = chat && chat.style.display !== 'none' && Number(chat.textContent) > 0;
+  dot.style.display = (tradesOn || chatOn) ? 'block' : 'none';
+}
+
 function updateTradesBadge(count) {
   const badge = $('#trades-badge');
   if (!badge) return;
@@ -1205,6 +1223,7 @@ function updateTradesBadge(count) {
     badge.style.display = 'none';
     badge.textContent = '0';
   }
+  updateMenuNotifyDot();
 }
 
 async function refreshTradesBadge() {
@@ -1370,6 +1389,34 @@ async function adminRestoreBackup(name) {
   }
 }
 
+async function adminUploadBackupFile(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  if (!confirm('Восстановить прогресс из файла? Текущие данные на сервере будут заменены.')) {
+    input.value = '';
+    return;
+  }
+  try {
+    const text = await file.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (_) {
+      throw new Error('Файл не JSON');
+    }
+    if (!data.users || !Array.isArray(data.users)) {
+      throw new Error('В файле нет users — это не бэкап игры');
+    }
+    await API.restoreBackupData(data);
+    showToast('Прогресс восстановлен! Обновляю...', 'success');
+    setTimeout(() => location.reload(), 1200);
+  } catch (err) {
+    showToast(err.message || 'Ошибка загрузки', 'error');
+  } finally {
+    input.value = '';
+  }
+}
+
 // ========== Leaderboard ==========
 state.lbTab = 'wealth';
 state.lbData = null;
@@ -1433,10 +1480,12 @@ function renderLeaderboard() {
 function startLiveDrops() {
   loadLiveDrops();
   refreshTradesBadge();
+  refreshChatBadge();
   stopLiveDrops();
   state.dropsTimer = setInterval(() => {
     loadLiveDrops();
     refreshTradesBadge();
+    refreshChatBadge();
   }, 4000);
 }
 
@@ -1498,9 +1547,45 @@ function stopChatPolling() {
   }
 }
 
+function formatChatText(text) {
+  const esc = escapeHtml(text);
+  // подсветка @ника
+  return esc.replace(/@([A-Za-z0-9_а-яА-ЯёЁ]{2,20})/g, (full, name) => {
+    const me = state.user && String(state.user.username).toLowerCase() === String(name).toLowerCase();
+    return `<span class="chat-mention ${me ? 'me' : ''}">@${escapeHtml(name)}</span>`;
+  });
+}
+
+function updateChatBadge(count) {
+  const badge = $('#chat-badge');
+  if (!badge) return;
+  if (count > 0) {
+    badge.style.display = 'inline-flex';
+    badge.textContent = count > 99 ? '99+' : String(count);
+  } else {
+    badge.style.display = 'none';
+    badge.textContent = '0';
+  }
+  updateMenuNotifyDot();
+}
+
+async function refreshChatBadge() {
+  try {
+    const data = await API.getMentions();
+    updateChatBadge(data.unreadMentions || 0);
+  } catch (_) {}
+}
+
 async function loadChat(forceScroll) {
   try {
-    const messages = await API.getChat();
+    const data = await API.getChat();
+    // новый формат { messages, unreadMentions } или старый массив
+    const messages = Array.isArray(data) ? data : (data.messages || []);
+    if (!Array.isArray(data) && data.unreadMentions != null) {
+      updateChatBadge(data.unreadMentions);
+    } else if (forceScroll) {
+      updateChatBadge(0);
+    }
     renderChatMessages(messages, forceScroll);
   } catch (err) {
     // тихо при поллинге
@@ -1516,7 +1601,7 @@ function renderChatMessages(messages, forceScroll) {
     const time = m.created_at ? new Date(m.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
     return `<div class="chat-msg ${mine ? 'mine' : ''}">
       <div class="chat-meta"><span class="chat-user">${escapeHtml(m.username)}</span><span class="chat-time">${time}</span></div>
-      <div class="chat-text">${escapeHtml(m.text)}</div>
+      <div class="chat-text">${formatChatText(m.text)}</div>
     </div>`;
   }).join('') || '<div class="upgrade-hint">Пока нет сообщений</div>';
   if (forceScroll || atBottom) box.scrollTop = box.scrollHeight;

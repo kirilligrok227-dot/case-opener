@@ -80,6 +80,10 @@ function load() {
   if (!data.wearChances) data.wearChances = DEFAULT_WEAR.map(w => ({ ...w }));
   if (!data.globalStats) data.globalStats = { totalOpens: 0, ...emptyRarityStats() };
   if (!data.messages) data.messages = [];
+  // mentions counter on users
+  for (const u of data.users || []) {
+    if (typeof u.unreadMentions !== 'number') u.unreadMentions = 0;
+  }
   if (!data.recentDrops) data.recentDrops = [];
   if (!data.trades) data.trades = [];
   if (!data.nextTradeId) data.nextTradeId = 1;
@@ -132,7 +136,8 @@ const store = {
   },
 
   findUserByUsername(username) {
-    return db.users.find(u => u.username === username) || null;
+    const name = String(username || '').trim().toLowerCase();
+    return db.users.find(u => String(u.username || '').toLowerCase() === name) || null;
   },
 
   getAllUsers() {
@@ -353,6 +358,36 @@ const store = {
 
   clearMessages() {
     db.messages = [];
+    save(db);
+  },
+
+  getUnreadMentions(userId) {
+    const u = this.findUserById(userId);
+    return u ? (u.unreadMentions || 0) : 0;
+  },
+
+  addMentionsForUsernames(fromUserId, usernames) {
+    if (!usernames || !usernames.length) return [];
+    const mentioned = [];
+    const seen = new Set();
+    for (const raw of usernames) {
+      const name = String(raw || '').trim().toLowerCase();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      const u = this.findUserByUsername(name);
+      if (!u) continue;
+      if (u.id === fromUserId) continue; // не себя
+      u.unreadMentions = (u.unreadMentions || 0) + 1;
+      mentioned.push(u.username);
+    }
+    if (mentioned.length) save(db);
+    return mentioned;
+  },
+
+  clearMentions(userId) {
+    const u = this.findUserById(userId);
+    if (!u) return;
+    u.unreadMentions = 0;
     save(db);
   },
 

@@ -114,6 +114,9 @@ const API = {
   getChat() {
     return this.request('GET', '/chat');
   },
+  getMentions() {
+    return this.request('GET', '/chat/mentions');
+  },
   sendChat(text) {
     return this.request('POST', '/chat', { text });
   },
@@ -128,6 +131,9 @@ const API = {
   },
   restoreBackup(name) {
     return this.request('POST', '/admin/backup/restore', { name });
+  },
+  restoreBackupData(data) {
+    return this.request('POST', '/admin/backup/restore', { data });
   },
   async downloadBackupFile() {
     const headers = { Authorization: `Bearer ${this.token}` };
