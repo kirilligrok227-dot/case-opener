@@ -38,6 +38,26 @@ function canClaimDaily(user) {
   return user.lastDailyClaim !== today;
 }
 
+
+function normalizeUserInventory(user) {
+  if (!user || !Array.isArray(user.inventory)) return user;
+  try {
+    user.inventory = user.inventory.map(item => {
+      try {
+        const base = findBaseSkin(item.skin_id || item.id);
+        if (!base) return item;
+        return Object.assign({}, item, {
+          rarity: base.rarity || item.rarity,
+          weapon: base.weapon || item.weapon
+        });
+      } catch (_) {
+        return item;
+      }
+    });
+  } catch (_) {}
+  return user;
+}
+
 function adminOnly(req, res, next) {
   if (!req.user?.isAdmin) {
     return res.status(403).json({ error: 'Только для администратора' });
