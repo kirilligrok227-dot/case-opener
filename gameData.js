@@ -3,11 +3,11 @@
 const store = require('./db');
 
 const RARITY_META = {
-  milspec:   { name: "Mil-Spec", color: "#4b69ff" },
-  restricted:{ name: "Restricted", color: "#8847ff" },
-  classified:{ name: "Classified", color: "#d32ce6" },
-  covert:    { name: "Covert", color: "#eb4b4b" },
-  special:   { name: "★ Rare Special", color: "#e4ae39" }
+  milspec:    { name: "Mil-Spec",       color: "#4b69ff" },
+  restricted: { name: "Restricted",     color: "#8847ff" },
+  classified: { name: "Classified",     color: "#d32ce6" },
+  covert:     { name: "Covert",         color: "#eb4b4b" },
+  special:    { name: "★ Rare Special", color: "#ffd700" }
 };
 
 const STATTRAK_MULT = 2.5;

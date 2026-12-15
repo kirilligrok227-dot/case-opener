@@ -1,11 +1,12 @@
 // Данные для симулятора кейсов (в стиле CS2)
 
 const RARITIES = {
-  milspec:   { name: "Mil-Spec",   color: "#4b69ff", chance: 79.92 },
-  restricted:{ name: "Restricted", color: "#8847ff", chance: 15.98 },
-  classified:{ name: "Classified", color: "#d32ce6", chance: 3.20  },
-  covert:    { name: "Covert",     color: "#eb4b4b", chance: 0.64  },
-  special:   { name: "★ Rare Special", color: "#e4ae39", chance: 0.26 }
+  // Цвета как в CS2 / Steam inventory
+  milspec:    { name: "Mil-Spec",       color: "#4b69ff", chance: 79.92 }, // синий
+  restricted: { name: "Restricted",     color: "#8847ff", chance: 15.98 }, // фиолетовый
+  classified: { name: "Classified",     color: "#d32ce6", chance: 3.20  }, // розовый
+  covert:     { name: "Covert",         color: "#eb4b4b", chance: 0.64  }, // красный
+  special:    { name: "★ Rare Special", color: "#ffd700", chance: 0.26  }  // золотой
 };
 
 // Картинки оружия (можно легко добавлять новые файлы в assets/)

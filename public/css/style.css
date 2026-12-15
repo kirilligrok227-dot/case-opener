@@ -2037,3 +2037,11 @@ nav.nav {
 .live-drop-src.upgrade {
   color: #f0b429;
 }
+
+:root {
+  --rarity-milspec: #4b69ff;
+  --rarity-restricted: #8847ff;
+  --rarity-classified: #d32ce6;
+  --rarity-covert: #eb4b4b;
+  --rarity-special: #ffd700;
+}
