@@ -98,8 +98,8 @@ const CASES = [
       { id: "l8",  name: "FAMAS | Pulse",              weapon: "FAMAS",      rarity: "restricted", price: 1600 },
       { id: "l9",  name: "P90 | Asiimov",              weapon: "P90",        rarity: "classified", price: 3800 },
       { id: "l10", name: "AK-47 | Vulcan",             weapon: "AK-47",      rarity: "classified", price: 4200 },
-      { id: "l11", name: "AWP | Dragon Lore",          weapon: "AWP",        rarity: "special",    price: 48000 },
-      { id: "l12", name: "★ Karambit | Emerald",       weapon: "Knife",      rarity: "covert",     price: 32000 }
+      { id: "l11", name: "AWP | Dragon Lore",          weapon: "AWP",        rarity: "covert",    price: 48000 },
+      { id: "l12", name: "★ Karambit | Emerald",       weapon: "Knife",      rarity: "special",     price: 32000 }
     ]
   }
 ];
