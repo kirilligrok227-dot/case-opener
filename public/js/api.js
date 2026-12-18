@@ -58,6 +58,9 @@ const API = {
   sellAll() {
     return this.request('POST', '/sell-all');
   },
+  sellMany(ids) {
+    return this.request('POST', '/sell-many', { ids });
+  },
   getUpgradeTargets(inventoryId) {
     return this.request('GET', `/upgrade/targets?inventoryId=${inventoryId || 0}`);
   },

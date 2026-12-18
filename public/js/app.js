@@ -277,12 +277,8 @@ function toggleSideMenu() {
   if (btn) btn.classList.toggle('open', open);
   menu.setAttribute('aria-hidden', open ? 'false' : 'true');
   document.body.style.overflow = open ? 'hidden' : '';
-  // на экране кейса тоже должно открываться
-  if (open) {
-    menu.style.transform = 'translateX(0)';
-  } else {
-    menu.style.transform = '';
-  }
+  // не ставим inline transform — иначе меню нельзя закрыть
+  menu.style.removeProperty('transform');
 }
 
 function openProfile() {
@@ -403,10 +399,11 @@ function closeSideMenu() {
   const btn = $('#menu-btn');
   if (!menu) return;
   menu.classList.remove('open');
-  overlay && overlay.classList.remove('open');
-  btn && btn.classList.remove('open');
+  if (overlay) overlay.classList.remove('open');
+  if (btn) btn.classList.remove('open');
   menu.setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
+  menu.style.removeProperty('transform');
 }
 
 function openSideMenu() {
@@ -462,13 +459,15 @@ function showOpenScreen(caseData) {
     const contents = $('#case-contents');
     if (contents) contents.style.display = 'block';
   } else {
-    // после дропа: ленту можно спрятать, контент кейса скрыт, результат виден
+    // после дропа: результат виден, нижние «Открыть»/счётчик прячем (они дублируются в result-actions)
     $('#reel-container').style.display = 'none';
     const contents = $('#case-contents');
     if (contents) contents.style.display = 'none';
     const ra = $('#result-area');
     if (ra) ra.style.display = 'block';
+    setOpenControlsVisible(false);
   }
+  if (!state._keepOpenResult) setOpenControlsVisible(true);
   state._keepOpenResult = false;
 }
 
@@ -524,11 +523,28 @@ function renderCaseContents(caseData) {
 }
 
 function backToCases() {
+  const ra = $('#result-area');
+  if (ra) {
+    ra.style.display = 'none';
+    ra.innerHTML = '';
+  }
+  setOpenControlsVisible(true);
   $$('.section').forEach(s => s.classList.remove('active'));
   $('#section-cases').classList.add('active');
   $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.section === 'cases'));
 }
 
+
+
+function setOpenControlsVisible(visible) {
+  const row = $('#open-count-row');
+  const btn = $('#open-btn');
+  if (row) row.style.display = visible ? '' : 'none';
+  if (btn) {
+    btn.style.display = visible ? '' : 'none';
+    if (visible) btn.disabled = !!state.isSpinning;
+  }
+}
 
 function setOpenCount(n) {
   const allowed = [1, 2, 3, 5, 10];
@@ -782,8 +798,12 @@ async function openCase() {
         $('#open-btn').disabled = false;
       }, wait);
     } else {
-      $('#reel-container').style.display = 'none';
+      $('#reel-container').style.display = 'block';
       SFX.spinStart();
+      // быстрая анимация «пачки» на ленте, затем сетка результатов
+      const animSkin = skins[skins.length - 1] || skins[0];
+      if (animSkin) startReelAnimation(animSkin);
+      const wait = Math.min(3200, (state.reelDurationMs || 5000) * 0.55) + 200;
       setTimeout(() => {
         state.isSpinning = false;
         SFX.spinStop();
@@ -792,14 +812,14 @@ async function openCase() {
           return (order[b.rarity] || 0) >= (order[a.rarity] || 0) ? b : a;
         }, skins[0] || { rarity: 'milspec' });
         SFX.win(best.rarity);
+        $('#reel-container').style.display = 'none';
         showMultiResults(skins, items);
         renderInventory();
         if (typeof renderUpgrade === 'function') renderUpgrade();
         loadLiveDrops();
         state._keepOpenResult = true;
         showOpenScreen(state.currentCase);
-        $('#open-btn').disabled = false;
-      }, 600);
+      }, wait);
     }
   } catch (err) {
     state.isSpinning = false;
@@ -836,13 +856,47 @@ function showMultiResults(skins, items) {
     </div>`;
   }).join('');
   const totalVal = (skins || []).reduce((s, x) => s + (Number(x.price) || 0), 0);
+  const ids = (items || []).map(i => i && i.id).filter(Boolean);
+  state._lastMultiIds = ids;
   resultArea.innerHTML = `
     <div class="multi-drop-head">Выпало ×${(skins || []).length} · сумма ${totalVal.toLocaleString('ru-RU')} 🪙</div>
     <div class="multi-drop-grid">${cards}</div>
-    <div class="result-actions" style="margin-top:14px">
+    <div class="result-actions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+      <button class="btn btn-gold" id="sell-multi-all-btn" onclick="sellMultiDrops()">Продать все · ${totalVal.toLocaleString('ru-RU')} 🪙</button>
       <button class="btn btn-primary" onclick="openCase()">Открыть ещё</button>
       <button class="btn btn-secondary" onclick="backToCases()">Назад к кейсам</button>
     </div>`;
+}
+
+async function sellMultiDrops() {
+  const ids = state._lastMultiIds || [];
+  if (!ids.length) {
+    showToast('Нечего продавать', 'error');
+    return;
+  }
+  if (!confirm(`Продать все выпавшие скины (${ids.length} шт.)?`)) return;
+  try {
+    const data = await API.sellMany(ids);
+    state.user.balance = data.balance;
+    const sold = new Set((data.soldIds || ids).map(Number));
+    state.user.inventory = (state.user.inventory || []).filter(i => !sold.has(Number(i.id)));
+    state._lastMultiIds = [];
+    renderBalance();
+    renderInventory();
+    renderStats();
+    if (typeof renderUpgrade === 'function') renderUpgrade();
+    const ra = $('#result-area');
+    if (ra) {
+      ra.querySelectorAll('.multi-drop-card').forEach(c => c.remove());
+      const head = ra.querySelector('.multi-drop-head');
+      if (head) head.textContent = `Продано на ${Number(data.soldTotal || 0).toLocaleString('ru-RU')} 🪙`;
+      const btn = $('#sell-multi-all-btn');
+      if (btn) btn.remove();
+    }
+    showToast(`Продано всё: +${Number(data.soldTotal || 0).toLocaleString('ru-RU')} 🪙`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
 }
 
 function showResult(skin, invId) {
@@ -1405,8 +1459,8 @@ async function doUpgrade() {
 
 function playUpgradeAnimation(chance, success) {
   return new Promise((resolve) => {
-    const arrow = $('#up-dial-arrow');
     const ring = $('#up-dial-ring');
+    const arrow = $('#up-dial-arrow');
     const label = $('#upgrade-anim-label');
     const chanceEl = $('#upgrade-chance');
     const sub = $('#up-dial-sub');
@@ -1416,11 +1470,12 @@ function playUpgradeAnimation(chance, success) {
     if (winPct > 0 && winPct <= 1) winPct *= 100;
     winPct = Math.max(1, Math.min(95, winPct));
 
-    // Стрелка-игла фиксирована наверху (CSS), крутим КОЛЬЦО
+    // Стрелка всегда фиксирована сверху
     if (arrow) {
       arrow.style.transition = 'none';
-      arrow.style.transform = 'rotate(0deg)';
+      arrow.style.transform = 'none';
     }
+
     updateUpgradeDial(winPct);
 
     if (label) {
@@ -1428,42 +1483,30 @@ function playUpgradeAnimation(chance, success) {
       label.textContent = 'Крутим...';
       label.style.color = 'var(--text-muted)';
     }
-
-    // В локальных координатах кольца (conic from -90deg):
-    // 0° = верх = начало зелёной зоны, дальше по часовой до greenDeg.
-    // После rotate(R) по часовой под верхним маркером оказывается угол:
-    // local = (360 - R%360) % 360
-    const greenDeg = (winPct / 100) * 360;
-    let landLocal;
-    if (success) {
-      const pad = Math.max(10, greenDeg * 0.2);
-      const lo = Math.min(pad, greenDeg * 0.25);
-      const hi = Math.max(lo + 4, greenDeg - pad);
-      landLocal = lo + Math.random() * Math.max(4, hi - lo);
-      if (!(landLocal < greenDeg)) landLocal = greenDeg * 0.5;
-    } else {
-      const redSize = 360 - greenDeg;
-      const pad = Math.max(10, redSize * 0.2);
-      const lo = greenDeg + pad;
-      const hi = Math.max(lo + 4, 360 - pad);
-      landLocal = lo + Math.random() * Math.max(4, hi - lo);
-      if (landLocal < greenDeg) landLocal = Math.min(359, greenDeg + 25);
+    if (chanceEl) {
+      chanceEl.style.color = '';
+      chanceEl.textContent = Math.round(winPct) + '%';
     }
-    landLocal = ((landLocal % 360) + 360) % 360;
-
-    // R % 360 = (360 - landLocal) % 360
-    const endMod = (360 - landLocal) % 360;
-    const spins = 8 + Math.floor(Math.random() * 5);
-    const finalDeg = spins * 360 + endMod;
-    const durationMs = 5200 + Math.floor(Math.random() * 900);
 
     if (!ring) {
-      setTimeout(resolve, 300);
+      setTimeout(resolve, 400);
       return;
     }
 
+    // Крутим кольцо для эффекта (финальный цвет ВСЕГДА по success)
+    const spins = 7 + Math.floor(Math.random() * 5);
+    const extra = Math.floor(Math.random() * 360);
+    const finalDeg = spins * 360 + extra;
+    const durationMs = 4800 + Math.floor(Math.random() * 800);
+
     ring.style.transition = 'none';
     ring.style.transform = 'rotate(0deg)';
+    // сектора во время кручения
+    ring.style.background = `conic-gradient(
+      from -90deg,
+      rgba(61, 214, 140, 0.95) 0deg ${winPct * 3.6}deg,
+      rgba(255, 70, 70, 0.88) ${winPct * 3.6}deg 360deg
+    )`;
     void ring.offsetWidth;
 
     requestAnimationFrame(() => {
@@ -1472,23 +1515,41 @@ function playUpgradeAnimation(chance, success) {
         ring.style.transform = `rotate(${finalDeg}deg)`;
 
         setTimeout(() => {
-          // Финальная заливка по факту результата (однозначно)
+          // === ЖЕЛЕЗНЫЙ ФИНАЛ: цвет = результат, без исключений ===
+          ring.style.transition = 'background 0.25s ease, transform 0.2s ease';
           if (success) {
-            ring.style.background = 'conic-gradient(from -90deg, rgba(61,214,140,0.98) 0deg 360deg)';
+            // весь круг зелёный + лёгкий доворот «в зелёную»
+            ring.style.background = 'conic-gradient(from -90deg, #3dd68c 0deg 360deg)';
+            ring.style.transform = `rotate(${finalDeg}deg)`;
+            if (chanceEl) {
+              chanceEl.textContent = 'WIN';
+              chanceEl.style.color = '#7CFF9A';
+            }
+            if (sub) sub.textContent = 'success';
+            if (label) {
+              label.textContent = 'Успех!';
+              label.style.color = 'var(--success)';
+            }
           } else {
-            ring.style.background = 'conic-gradient(from -90deg, rgba(255,70,70,0.95) 0deg 360deg)';
+            ring.style.background = 'conic-gradient(from -90deg, #ff4646 0deg 360deg)';
+            ring.style.transform = `rotate(${finalDeg}deg)`;
+            if (chanceEl) {
+              chanceEl.textContent = 'LOSE';
+              chanceEl.style.color = '#ff6b6b';
+            }
+            if (sub) sub.textContent = 'failed';
+            if (label) {
+              label.textContent = 'Мимо';
+              label.style.color = 'var(--danger)';
+            }
           }
-          if (chanceEl) {
-            chanceEl.textContent = success ? 'WIN' : 'LOSE';
-            chanceEl.style.color = success ? '#7CFF9A' : '#ff6b6b';
-          }
-          if (sub) sub.textContent = success ? 'success' : 'failed';
-          if (label) {
-            label.textContent = success ? 'Успех!' : 'Мимо';
-            label.style.color = success ? 'var(--success)' : 'var(--danger)';
-          }
-          setTimeout(resolve, 450);
-        }, durationMs + 50);
+          // бокс-тень по результату
+          ring.style.boxShadow = success
+            ? '0 0 24px rgba(61, 214, 140, 0.55)'
+            : '0 0 24px rgba(255, 70, 70, 0.55)';
+
+          setTimeout(resolve, 500);
+        }, durationMs + 40);
       });
     });
   });
@@ -1506,25 +1567,26 @@ function updateUpgradeDial(chancePct) {
   if (!state.upgradeBusy) {
     ring.style.transition = 'none';
     ring.style.transform = 'rotate(0deg)';
-  }
-  ring.style.background = `conic-gradient(
-    from -90deg,
-    rgba(61, 214, 140, 0.95) 0deg ${p * 3.6}deg,
-    rgba(255, 70, 70, 0.88) ${p * 3.6}deg 360deg
-  )`;
-
-  if (chanceEl) {
-    chanceEl.style.color = '';
-    if (!p) chanceEl.textContent = '—';
-    else chanceEl.textContent = Math.round(p) + '%';
-  }
-  if (sub) {
-    if (p >= 50) sub.textContent = 'high chance';
-    else if (p >= 20) sub.textContent = 'medium chance';
-    else if (p > 0) sub.textContent = 'low chance';
-    else sub.textContent = 'chance';
+    ring.style.boxShadow = '';
+    ring.style.background = `conic-gradient(
+      from -90deg,
+      rgba(61, 214, 140, 0.95) 0deg ${p * 3.6}deg,
+      rgba(255, 70, 70, 0.88) ${p * 3.6}deg 360deg
+    )`;
+    if (chanceEl) {
+      chanceEl.style.color = '';
+      if (!p) chanceEl.textContent = '—';
+      else chanceEl.textContent = Math.round(p) + '%';
+    }
+    if (sub) {
+      if (p >= 50) sub.textContent = 'high chance';
+      else if (p >= 20) sub.textContent = 'medium chance';
+      else if (p > 0) sub.textContent = 'low chance';
+      else sub.textContent = 'chance';
+    }
   }
 }
+
 
 function renderUpgradeSlot(which, item) {
   const body = $(which === 'from' ? '#up-slot-from-body' : '#up-slot-to-body');

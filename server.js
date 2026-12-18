@@ -296,6 +296,25 @@ app.post('/api/sell', auth, (req, res) => {
   res.json({ balance: updated.balance, soldPrice: item.price });
 });
 
+app.post('/api/sell-many', auth, (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  if (!ids.length) return res.status(400).json({ error: 'Нет предметов' });
+  let soldTotal = 0;
+  const soldIds = [];
+  for (const id of ids) {
+    const item = store.removeInventoryItem(req.user.id, id);
+    if (item) {
+      soldTotal += Number(item.price) || 0;
+      soldIds.push(Number(id));
+    }
+  }
+  const user = store.findUserById(req.user.id);
+  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+  store.updateUser(user.id, { balance: user.balance + soldTotal });
+  const updated = store.findUserById(user.id);
+  res.json({ balance: updated.balance, soldTotal, soldIds });
+});
+
 app.post('/api/sell-all', auth, (req, res) => {
   const total = store.clearInventory(req.user.id);
   if (total === 0) {

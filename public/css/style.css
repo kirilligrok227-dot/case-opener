@@ -2185,5 +2185,15 @@ nav.nav {
   z-index: 220 !important;
 }
 .side-menu.open {
-  transform: translateX(0) !important;
+  transform: translateX(0);
+}
+
+#result-area {
+  position: relative;
+  z-index: 5;
+  margin-bottom: 12px;
+}
+#open-btn, #open-count-row {
+  position: relative;
+  z-index: 1;
 }
