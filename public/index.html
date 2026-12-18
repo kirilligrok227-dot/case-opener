@@ -265,7 +265,8 @@
         <div class="odds-card" style="margin-bottom:14px">
           <div class="title">Создать батл</div>
           <label style="font-size:12px;color:var(--text-muted)">Кейс</label>
-          <select class="auth-input" id="battle-case" style="margin-bottom:8px"></select>
+          <div id="battle-case-list" class="battle-case-list"></div>
+          <input type="hidden" id="battle-case" value="" />
           <label style="font-size:12px;color:var(--text-muted)">Сколько кейсов</label>
           <div class="open-count-btns" id="battle-count-btns" style="margin:8px 0 12px">
             <button type="button" class="open-count-btn active" data-count="1" onclick="setBattleCount(1)">1</button>
