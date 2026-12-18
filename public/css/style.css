@@ -2197,3 +2197,72 @@ nav.nav {
   position: relative;
   z-index: 1;
 }
+
+
+/* === Upgrade bar (линейный, без путаницы зон) === */
+.up-bar-wrap {
+  width: 100%;
+  max-width: 280px;
+  margin: 0 auto;
+  text-align: center;
+  padding: 8px 0 4px;
+}
+.up-bar-chance {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.up-bar-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+.up-bar-track {
+  position: relative;
+  height: 22px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  background: #1a1f2e;
+  border: 1px solid var(--border);
+  box-shadow: inset 0 0 12px rgba(0,0,0,0.5);
+}
+.up-bar-green {
+  height: 100%;
+  background: linear-gradient(90deg, #1faa6a, #3dd68c);
+  width: 50%;
+  transition: width 0.25s ease;
+}
+.up-bar-red {
+  height: 100%;
+  background: linear-gradient(90deg, #ff5c5c, #c62828);
+  width: 50%;
+  transition: width 0.25s ease;
+}
+.up-bar-marker {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 14px;
+  height: 28px;
+  margin-left: -7px;
+  margin-top: -14px;
+  border-radius: 4px;
+  background: #fff;
+  border: 2px solid #f0b429;
+  box-shadow: 0 0 12px rgba(240,180,41,0.8);
+  z-index: 3;
+  pointer-events: none;
+}
+.up-bar-legend {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.up-bar-leg-ok { color: #3dd68c; }
+.up-bar-leg-bad { color: #ff5c5c; }

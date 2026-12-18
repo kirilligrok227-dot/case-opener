@@ -747,6 +747,77 @@ function renderBattleResult(b) {
 }
 
 
+
+function startReelAnimation(wonSkin) {
+  const reel = $('#reel');
+  const container = $('#reel-container');
+  if (!reel || !container || !state.currentCase) {
+    state.reelDurationMs = 1200;
+    return;
+  }
+
+  const spinItems = 48 + Math.floor(Math.random() * 16);
+  const winIndex = spinItems - 6 - Math.floor(Math.random() * 5);
+  const pool = state.currentCase.skins || [];
+  const items = [];
+  for (let i = 0; i < spinItems; i++) {
+    items.push(pool[Math.floor(Math.random() * pool.length)] || wonSkin);
+  }
+  items[winIndex] = wonSkin;
+
+  if (winIndex > 0 && Math.random() < 0.45 && pool.length) {
+    const near = pool.filter(s => s.rarity !== wonSkin.rarity);
+    if (near.length) items[winIndex - 1] = near[Math.floor(Math.random() * near.length)];
+  }
+
+  // На ленте не показываем StatTrak до результата
+  reel.innerHTML = items.map((skin, i) => {
+    const rarity = (RARITIES && RARITIES[skin.rarity]) || { color: '#888' };
+    const img = getSkinImage(skin);
+    let name = String(skin.name || '').replace(/^StatTrak™\s*/i, '');
+    name = name.replace(/</g, '&lt;');
+    const isWin = i === winIndex;
+    return `<div class="reel-item${isWin ? ' win' : ''}" style="border-color:${rarity.color}">
+      <div class="reel-rarity" style="background:${rarity.color}"></div>
+      <img src="${img}" alt="" />
+      <div class="reel-name">${name}</div>
+    </div>`;
+  }).join('');
+
+  reel.style.transition = 'none';
+  reel.style.transform = 'translateX(0px)';
+
+  const easings = [
+    'cubic-bezier(0.12, 0.75, 0.15, 1)',
+    'cubic-bezier(0.08, 0.62, 0.12, 1)',
+    'cubic-bezier(0.15, 0.85, 0.05, 1)',
+    'cubic-bezier(0.05, 0.7, 0.2, 1)'
+  ];
+  const easing = easings[Math.floor(Math.random() * easings.length)];
+  const duration = 4.3 + Math.random() * 2.0;
+  state.reelDurationMs = Math.round(duration * 1000);
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const firstItem = reel.querySelector('.reel-item');
+      if (!firstItem) {
+        state.reelDurationMs = 1000;
+        return;
+      }
+      const itemWidth = firstItem.getBoundingClientRect().width || 120;
+      const containerWidth = container.getBoundingClientRect().width || 320;
+      const centerX = (containerWidth / 2) - (winIndex * itemWidth + itemWidth / 2);
+      const jitter = (Math.random() * 0.7 - 0.35) * itemWidth;
+      let targetX = centerX - jitter;
+
+      void reel.offsetWidth;
+      reel.style.transition = `transform ${duration.toFixed(2)}s ${easing}`;
+      reel.style.transform = `translateX(${targetX}px)`;
+    });
+  });
+}
+
+
 async function openCase() {
   if (state.isSpinning || !state.currentCase || !state.user) return;
 
@@ -1459,8 +1530,10 @@ async function doUpgrade() {
 
 function playUpgradeAnimation(chance, success) {
   return new Promise((resolve) => {
-    const ring = $('#up-dial-ring');
-    const arrow = $('#up-dial-arrow');
+    const track = $('#up-bar-track');
+    const marker = $('#up-bar-marker');
+    const green = $('#up-bar-green');
+    const red = $('#up-bar-red');
     const label = $('#upgrade-anim-label');
     const chanceEl = $('#upgrade-chance');
     const sub = $('#up-dial-sub');
@@ -1470,12 +1543,6 @@ function playUpgradeAnimation(chance, success) {
     if (winPct > 0 && winPct <= 1) winPct *= 100;
     winPct = Math.max(1, Math.min(95, winPct));
 
-    // Стрелка всегда фиксирована сверху
-    if (arrow) {
-      arrow.style.transition = 'none';
-      arrow.style.transform = 'none';
-    }
-
     updateUpgradeDial(winPct);
 
     if (label) {
@@ -1483,100 +1550,99 @@ function playUpgradeAnimation(chance, success) {
       label.textContent = 'Крутим...';
       label.style.color = 'var(--text-muted)';
     }
-    if (chanceEl) {
-      chanceEl.style.color = '';
-      chanceEl.textContent = Math.round(winPct) + '%';
-    }
-
-    if (!ring) {
+    if (!marker || !track) {
       setTimeout(resolve, 400);
       return;
     }
 
-    // Крутим кольцо для эффекта (финальный цвет ВСЕГДА по success)
-    const spins = 7 + Math.floor(Math.random() * 5);
-    const extra = Math.floor(Math.random() * 360);
-    const finalDeg = spins * 360 + extra;
-    const durationMs = 4800 + Math.floor(Math.random() * 800);
+    // Позиция маркера 0–100% слева направо: 0..winPct = зелёный, winPct..100 = красный
+    let land;
+    if (success) {
+      const pad = Math.max(3, winPct * 0.12);
+      const lo = pad;
+      const hi = Math.max(lo + 1, winPct - pad);
+      land = lo + Math.random() * (hi - lo);
+    } else {
+      const pad = Math.max(3, (100 - winPct) * 0.12);
+      const lo = winPct + pad;
+      const hi = Math.max(lo + 1, 100 - pad);
+      land = lo + Math.random() * (hi - lo);
+    }
+    // страховка
+    if (success && land >= winPct) land = winPct * 0.5;
+    if (!success && land < winPct) land = Math.min(99, winPct + 10);
 
-    ring.style.transition = 'none';
-    ring.style.transform = 'rotate(0deg)';
-    // сектора во время кручения
-    ring.style.background = `conic-gradient(
-      from -90deg,
-      rgba(61, 214, 140, 0.95) 0deg ${winPct * 3.6}deg,
-      rgba(255, 70, 70, 0.88) ${winPct * 3.6}deg 360deg
-    )`;
-    void ring.offsetWidth;
+    const durationMs = 4200 + Math.floor(Math.random() * 800);
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        ring.style.transition = `transform ${durationMs}ms cubic-bezier(0.08, 0.55, 0.12, 1)`;
-        ring.style.transform = `rotate(${finalDeg}deg)`;
+    // несколько «проездов» туда-сюда, потом финал
+    marker.style.transition = 'none';
+    marker.style.left = '2%';
+    void marker.offsetWidth;
 
-        setTimeout(() => {
-          // === ЖЕЛЕЗНЫЙ ФИНАЛ: цвет = результат, без исключений ===
-          ring.style.transition = 'background 0.25s ease, transform 0.2s ease';
-          if (success) {
-            // весь круг зелёный + лёгкий доворот «в зелёную»
-            ring.style.background = 'conic-gradient(from -90deg, #3dd68c 0deg 360deg)';
-            ring.style.transform = `rotate(${finalDeg}deg)`;
-            if (chanceEl) {
-              chanceEl.textContent = 'WIN';
-              chanceEl.style.color = '#7CFF9A';
-            }
-            if (sub) sub.textContent = 'success';
-            if (label) {
-              label.textContent = 'Успех!';
-              label.style.color = 'var(--success)';
-            }
-          } else {
-            ring.style.background = 'conic-gradient(from -90deg, #ff4646 0deg 360deg)';
-            ring.style.transform = `rotate(${finalDeg}deg)`;
-            if (chanceEl) {
-              chanceEl.textContent = 'LOSE';
-              chanceEl.style.color = '#ff6b6b';
-            }
-            if (sub) sub.textContent = 'failed';
-            if (label) {
-              label.textContent = 'Мимо';
-              label.style.color = 'var(--danger)';
-            }
-          }
-          // бокс-тень по результату
-          ring.style.boxShadow = success
-            ? '0 0 24px rgba(61, 214, 140, 0.55)'
-            : '0 0 24px rgba(255, 70, 70, 0.55)';
+    const steps = [
+      { t: 0.18, p: 88 },
+      { t: 0.36, p: 12 },
+      { t: 0.55, p: 78 },
+      { t: 0.72, p: 22 },
+      { t: 1.0, p: land }
+    ];
 
-          setTimeout(resolve, 500);
-        }, durationMs + 40);
-      });
-    });
+    let i = 0;
+    const runStep = () => {
+      if (i >= steps.length) {
+        // финальная заливка трека цветом результата
+        if (green) green.style.width = success ? '100%' : '0%';
+        if (red) red.style.width = success ? '0%' : '100%';
+        if (track) {
+          track.style.boxShadow = success
+            ? '0 0 20px rgba(61,214,140,0.5)'
+            : '0 0 20px rgba(255,70,70,0.5)';
+        }
+        if (chanceEl) {
+          chanceEl.textContent = success ? 'WIN' : 'LOSE';
+          chanceEl.style.color = success ? '#7CFF9A' : '#ff6b6b';
+        }
+        if (sub) sub.textContent = success ? 'success' : 'failed';
+        if (label) {
+          label.textContent = success ? 'Успех!' : 'Мимо';
+          label.style.color = success ? 'var(--success)' : 'var(--danger)';
+        }
+        setTimeout(resolve, 450);
+        return;
+      }
+      const step = steps[i++];
+      const dur = Math.max(200, durationMs * (step.t - (steps[i - 2] ? steps[i - 2].t : 0)));
+      marker.style.transition = `left ${dur}ms cubic-bezier(0.2, 0.7, 0.2, 1)`;
+      marker.style.left = step.p + '%';
+      setTimeout(runStep, dur);
+    };
+    runStep();
   });
 }
 
 function updateUpgradeDial(chancePct) {
-  const ring = $('#up-dial-ring');
+  const green = $('#up-bar-green');
+  const red = $('#up-bar-red');
+  const marker = $('#up-bar-marker');
+  const track = $('#up-bar-track');
   const chanceEl = $('#upgrade-chance');
   const sub = $('#up-dial-sub');
-  if (!ring) return;
+
   let p = Number(chancePct) || 0;
   if (p > 0 && p <= 1) p = p * 100;
   p = Math.max(0, Math.min(100, p));
 
   if (!state.upgradeBusy) {
-    ring.style.transition = 'none';
-    ring.style.transform = 'rotate(0deg)';
-    ring.style.boxShadow = '';
-    ring.style.background = `conic-gradient(
-      from -90deg,
-      rgba(61, 214, 140, 0.95) 0deg ${p * 3.6}deg,
-      rgba(255, 70, 70, 0.88) ${p * 3.6}deg 360deg
-    )`;
+    if (green) green.style.width = p + '%';
+    if (red) red.style.width = (100 - p) + '%';
+    if (marker) {
+      marker.style.transition = 'none';
+      marker.style.left = '0%';
+    }
+    if (track) track.style.boxShadow = '';
     if (chanceEl) {
       chanceEl.style.color = '';
-      if (!p) chanceEl.textContent = '—';
-      else chanceEl.textContent = Math.round(p) + '%';
+      chanceEl.textContent = p ? (Math.round(p) + '%') : '—';
     }
     if (sub) {
       if (p >= 50) sub.textContent = 'high chance';
@@ -1586,7 +1652,6 @@ function updateUpgradeDial(chancePct) {
     }
   }
 }
-
 
 function renderUpgradeSlot(which, item) {
   const body = $(which === 'from' ? '#up-slot-from-body' : '#up-slot-to-body');
