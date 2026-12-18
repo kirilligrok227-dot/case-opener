@@ -55,6 +55,10 @@ const SKIN_IMAGES = {
   "k14": "assets/skin_butterfly_fade.jpg",
   "k15": "assets/skin_karambit_doppler.jpg",
   "k16": "assets/skin_m9_crimson.jpg",
+  "k17": "assets/skin_karambit_doppler.jpg",
+  "k18": "assets/skin_butterfly_fade.jpg",
+  "k19": "assets/skin_m9_crimson.jpg",
+  "k20": "assets/skin_karambit_doppler.jpg",
   "l1": "assets/future/fut_57_hardened.jpg",
   "l2": "assets/future/fut_tec9_fuel.jpg",
   "l3": "assets/future/fut_nova_antique.jpg",
@@ -206,6 +210,19 @@ const CASES = [
       { id: "l12", name: "★ Karambit | Emerald",       weapon: "Knife",      rarity: "special",     price: 32000 }
     ]
   }
+];
+
+
+// Доп. скины для апгрейда / выдачи админом (не в кейсах)
+const EXTRA_SKINS = [
+  { id: "k13", name: "★ Flip Knife | Doppler", weapon: "Knife", rarity: "special", price: 15000 },
+  { id: "k14", name: "★ Butterfly | Fade", weapon: "Knife", rarity: "special", price: 22000 },
+  { id: "k15", name: "★ Karambit | Fade", weapon: "Knife", rarity: "special", price: 28000 },
+  { id: "k16", name: "★ M9 Bayonet | Doppler", weapon: "Knife", rarity: "special", price: 32000 },
+  { id: "k17", name: "★ Karambit | Lore", weapon: "Knife", rarity: "special", price: 55000 },
+  { id: "k18", name: "★ Butterfly | Doppler", weapon: "Knife", rarity: "special", price: 62000 },
+  { id: "k19", name: "★ M9 Bayonet | Fade", weapon: "Knife", rarity: "special", price: 70000 },
+  { id: "k20", name: "★ Karambit | Gamma Doppler", weapon: "Knife", rarity: "special", price: 85000 }
 ];
 
 function getWeaponImage(weapon) {

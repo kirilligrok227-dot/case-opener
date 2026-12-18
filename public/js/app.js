@@ -775,10 +775,12 @@ function startReelAnimation(wonSkin, opts) {
       const rarity = (RARITIES && RARITIES[skin.rarity]) || { color: '#888' };
       const img = getSkinImage(skin);
       let name = String(skin.name || '').replace(/^StatTrak™\s*/i, '').replace(/</g, '&lt;');
-      return `<div class="reel-item${i === winIndex ? ' win' : ''}" style="border-color:${rarity.color}">
-        <div class="reel-rarity" style="background:${rarity.color}"></div>
+      const rKey = skin.rarity || 'milspec';
+      const bg = rarity.color + '22';
+      return `<div class="reel-item rarity-${rKey}${i === winIndex ? ' win' : ''}" style="border-color:${rarity.color};background:linear-gradient(180deg, ${bg} 0%, rgba(10,14,22,0.95) 70%)">
+        <div class="rarity-bar" style="background:${rarity.color}"></div>
         <img src="${img}" alt="" />
-        <div class="reel-name">${name}</div>
+        <div class="reel-name" style="color:${rarity.color}">${name}</div>
       </div>`;
     }).join('');
 
@@ -907,9 +909,10 @@ function showMultiResults(skins, items) {
     const price = Number(skin.price || 0).toLocaleString('ru-RU');
     const invId = items && items[idx] ? items[idx].id : null;
     const sellBtn = invId
-      ? `<button class="sell-btn" onclick="sellItem(${invId})">Продать</button>`
+      ? `<button type="button" class="btn btn-gold multi-sell-btn" onclick="sellItem(${invId})">Продать</button>`
       : '';
-    return `<div class="multi-drop-card" style="border-color:${rarity.color}">
+    const bg = (rarity.color || '#888') + '22';
+    return `<div class="multi-drop-card rarity-${skin.rarity || 'milspec'}" style="border-color:${rarity.color};background:linear-gradient(180deg, ${bg} 0%, rgba(12,16,24,0.98) 65%)">
       <div class="rarity-bar" style="background:${rarity.color}"></div>
       <img src="${img}" alt="" />
       <div class="name">${st}${name}</div>
@@ -1089,6 +1092,12 @@ function getCatalogSkins() {
   const map = new Map();
   for (const c of (CASES || [])) {
     for (const s of (c.skins || [])) {
+      if (!map.has(s.id)) map.set(s.id, s);
+    }
+  }
+  // те же доп. ножи, что в апгрейде
+  if (typeof EXTRA_SKINS !== 'undefined') {
+    for (const s of EXTRA_SKINS) {
       if (!map.has(s.id)) map.set(s.id, s);
     }
   }
@@ -1436,7 +1445,7 @@ async function selectUpgradeItem(id) {
     }
         box.innerHTML = `<div class="upgrade-grid">${targets.map(t => {
       const rarity = RARITIES[t.rarity] || { color: '#888', name: t.rarity };
-      const chance = Math.min(95, Math.max(1, (item.price / t.price) * 100));
+      const chance = Math.min(95, Math.max(10, (item.price / t.price) * 100));
       const img = getSkinImage(t);
       const safeId = encodeURIComponent(t.id);
       const metaExtra = [t.wearName, t.statTrak ? 'StatTrak™' : ''].filter(Boolean).join(' · ');
@@ -1468,7 +1477,7 @@ function selectUpgradeTarget(targetId) {
 
   let chance = (item.price / target.price) * 100;
   if (chance > 95) chance = 95;
-  if (chance < 1) chance = 1;
+  if (chance < 10) chance = 10;
   updateUpgradeDial(chance);
   renderUpgradeSlot('to', target);
   $('#upgrade-btn').disabled = false;

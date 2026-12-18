@@ -351,6 +351,8 @@ function buildUpgradeTargets(item) {
         let price = Math.round(Number(sk.price) * w.priceMult);
         if (st) price = Math.round(price * STATTRAK_MULT);
         if (!(price > invPrice)) continue;
+        // мин. шанс 10%: цель не дороже, чем в 10 раз
+        if (price > invPrice * 10) continue;
 
         const id = st
           ? `${sk.id}__st_${w.id}`
@@ -422,13 +424,15 @@ app.post('/api/upgrade', auth, (req, res) => {
   // Видимый шанс — без подкрутки (игрок не видит luck)
   let displayChance = (item.price / Math.max(target.price, 1)) * 100;
   if (displayChance > 95) displayChance = 95;
-  if (displayChance < 1) displayChance = 1;
+  if (displayChance < 10) {
+    return res.status(400).json({ error: 'Слишком низкий шанс (минимум 10%). Выбери цель подешевле.' });
+  }
 
   // Реальный ролл — с персональным luck (только на сервере)
   const luck = Number(user.upgradeLuck) > 0 ? Number(user.upgradeLuck) : 1;
   let realChance = displayChance * luck;
   if (realChance > 95) realChance = 95;
-  if (realChance < 1) realChance = 1;
+  if (realChance < 10) realChance = 10;
 
   const roll = Math.random() * 100;
   const success = roll < realChance;
