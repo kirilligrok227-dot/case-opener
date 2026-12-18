@@ -389,17 +389,38 @@ function buildUpgradeTargets(item) {
     }
   }
 
-  targets.sort((a, b) => a.price - b.price);
-  // не отдаём тысячи вариантов — ближайшие по цене + топ дорогих
-  if (targets.length > 80) {
-    const near = targets.slice(0, 50);
-    const top = targets.slice(-30);
-    const map = new Map();
-    for (const t of near.concat(top)) map.set(t.id, t);
-    return Array.from(map.values()).sort((a, b) => a.price - b.price);
-  }
-  return targets;
+  const filtered = targets.filter(t => {
+    const ch = (invPrice / Math.max(Number(t.price), 1)) * 100;
+    return ch >= 10 && ch <= 90 + 1e-9;
+  });
+  filtered.sort((a, b) => a.price - b.price);
+  return filtered;
 }
+
+
+const UPGRADE_CHANCE_TIERS = [90, 75, 60, 50, 40, 25, 10];
+const UPGRADE_CHANCE_TOL = 4; // ±4%
+
+function chanceOf(itemPrice, targetPrice) {
+  return (Number(itemPrice) / Math.max(Number(targetPrice), 1)) * 100;
+}
+
+function targetsForChanceTier(item, desiredPct) {
+  const all = buildUpgradeTargets(item);
+  const lo = Math.max(10, desiredPct - UPGRADE_CHANCE_TOL);
+  const hi = Math.min(90, desiredPct + UPGRADE_CHANCE_TOL);
+  return all.filter(t => {
+    const ch = chanceOf(item.price, t.price);
+    return ch >= lo && ch <= hi;
+  });
+}
+
+function pickRandomTarget(item, desiredPct) {
+  const list = targetsForChanceTier(item, desiredPct);
+  if (!list.length) return null;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
 
 app.get('/api/upgrade/targets', auth, (req, res) => {
   const inventoryId = Number(req.query.inventoryId) || 0;
@@ -407,15 +428,20 @@ app.get('/api/upgrade/targets', auth, (req, res) => {
   if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
   const item = (user.inventory || []).find(i => i.id === inventoryId);
-  if (!item) return res.json([]);
+  if (!item) return res.json({ targets: [], tiers: [] });
 
-  res.json(buildUpgradeTargets(item));
+  const targets = buildUpgradeTargets(item);
+  const tiers = UPGRADE_CHANCE_TIERS.map(pct => {
+    const list = targetsForChanceTier(item, pct);
+    return { pct, available: list.length > 0, count: list.length };
+  });
+  res.json({ targets, tiers });
 });
 
 app.post('/api/upgrade', auth, (req, res) => {
-  const { inventoryId, targetSkinId } = req.body || {};
-  if (!inventoryId || !targetSkinId) {
-    return res.status(400).json({ error: 'Выберите предмет и цель' });
+  const { inventoryId, desiredChance, targetSkinId } = req.body || {};
+  if (!inventoryId) {
+    return res.status(400).json({ error: 'Выберите предмет' });
   }
 
   const user = store.findUserById(req.user.id);
@@ -424,26 +450,40 @@ app.post('/api/upgrade', auth, (req, res) => {
   const item = (user.inventory || []).find(i => i.id === Number(inventoryId));
   if (!item) return res.status(404).json({ error: 'Предмет не найден в инвентаре' });
 
-  const targets = buildUpgradeTargets(item);
-  const target = targets.find(t => String(t.id) === String(targetSkinId));
-  if (!target) {
-    return res.status(400).json({ error: 'Цель недоступна (должна быть дороже вашего скина)' });
+  let desired = parseInt(desiredChance, 10);
+  if (!UPGRADE_CHANCE_TIERS.includes(desired)) {
+    // совместимость: если передали targetSkinId
+    desired = null;
   }
+
+  let target = null;
+  if (desired != null) {
+    target = pickRandomTarget(item, desired);
+    if (!target) {
+      return res.status(400).json({ error: 'Нет подходящих скинов для этого шанса. Выбери другой %.' });
+    }
+  } else if (targetSkinId) {
+    target = buildUpgradeTargets(item).find(t => String(t.id) === String(targetSkinId));
+    if (!target) {
+      return res.status(400).json({ error: 'Цель недоступна' });
+    }
+  } else {
+    return res.status(400).json({ error: 'Выберите шанс апгрейда' });
+  }
+
   if (Number(target.price) <= Number(item.price)) {
     return res.status(400).json({ error: 'Цель должна быть дороже вашего скина' });
   }
 
-  // Видимый шанс — без подкрутки (игрок не видит luck)
-  let displayChance = (item.price / Math.max(target.price, 1)) * 100;
-  if (displayChance > 95) displayChance = 95;
+  let displayChance = chanceOf(item.price, target.price);
+  if (displayChance > 90) displayChance = 90;
   if (displayChance < 10) {
-    return res.status(400).json({ error: 'Слишком низкий шанс (минимум 10%). Выбери цель подешевле.' });
+    return res.status(400).json({ error: 'Слишком низкий шанс (минимум 10%).' });
   }
 
-  // Реальный ролл — с персональным luck (только на сервере)
   const luck = Number(user.upgradeLuck) > 0 ? Number(user.upgradeLuck) : 1;
   let realChance = displayChance * luck;
-  if (realChance > 95) realChance = 95;
+  if (realChance > 90) realChance = 90;
   if (realChance < 10) realChance = 10;
 
   const roll = Math.random() * 100;
@@ -476,6 +516,8 @@ app.post('/api/upgrade', auth, (req, res) => {
     return res.json({
       success: true,
       chance: displayRounded,
+      desiredChance: desired,
+      target,
       item: added,
       inventory: updated.inventory,
       balance: updated.balance
@@ -486,6 +528,8 @@ app.post('/api/upgrade', auth, (req, res) => {
   res.json({
     success: false,
     chance: displayRounded,
+    desiredChance: desired,
+    target,
     inventory: updated.inventory,
     balance: updated.balance
   });

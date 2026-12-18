@@ -9,7 +9,9 @@ const state = {
   adminSelectedUser: null,
   upgradeSelectedId: null,
   upgradeTargetId: null,
+  upgradeDesiredChance: null,
   upgradeTargets: [],
+  upgradeTiers: [],
   upgradeBusy: false,
   chatTimer: null,
   lastChatId: 0,
@@ -1432,7 +1434,12 @@ function renderUpgrade() {
   const inv = state.user?.inventory || [];
   state.upgradeSelectedId = null;
   state.upgradeTargetId = null;
+  state.upgradeDesiredChance = null;
   updateUpgradeDial(0);
+  const tiersBox = $('#upgrade-chance-tiers');
+  if (tiersBox) {
+    tiersBox.innerHTML = '<p class="upgrade-hint">Сначала выбери свой скин</p>';
+  }
   renderUpgradeSlot('from', null);
   renderUpgradeSlot('to', null);
   $('#upgrade-btn').disabled = true;
@@ -1468,6 +1475,7 @@ function renderUpgrade() {
 async function selectUpgradeItem(id) {
   state.upgradeSelectedId = id;
   state.upgradeTargetId = null;
+  state.upgradeDesiredChance = null;
   $('#upgrade-btn').disabled = true;
   updateUpgradeDial(0);
   renderUpgradeSlot('to', null);
@@ -1486,70 +1494,69 @@ async function selectUpgradeItem(id) {
   if (!item) return;
 
   try {
-    const targets = await API.getUpgradeTargets(item.id);
-    // клиентский фильтр: только дороже текущего предмета
-    state.upgradeTargets = (targets || []).filter(t => Number(t.price) > Number(item.price));
-    const box = $('#upgrade-target-list');
-    if (!targets.length) {
-      box.innerHTML = '<p class="upgrade-hint">Нет более дорогих скинов</p>';
-      return;
-    }
-        box.innerHTML = `<div class="upgrade-grid">${targets.map(t => {
-      const rarity = RARITIES[t.rarity] || { color: '#888', name: t.rarity };
-      const chance = Math.min(95, Math.max(10, (item.price / t.price) * 100));
-      const img = getSkinImage(t);
-      const safeId = encodeURIComponent(t.id);
-      const metaExtra = [t.wearName, t.statTrak ? 'StatTrak™' : ''].filter(Boolean).join(' · ');
-      return `
-        <div class="upgrade-card" data-tid="${safeId}" onclick="selectUpgradeTarget(decodeURIComponent('${safeId}'))">
-          <div class="upgrade-card-bar" style="background:${rarity.color}"></div>
-          <img src="${img}" alt="" />
-          <div class="upgrade-card-name">${t.name}</div>
-          <div class="upgrade-card-meta" style="color:${rarity.color}">${rarity.name || t.rarity}</div>
-          <div class="upgrade-card-meta">${metaExtra}</div>
-          <div class="upgrade-card-chance">шанс ${chance.toFixed(1)}%</div>
-          <div class="upgrade-card-price">${t.price.toLocaleString('ru-RU')} 🪙</div>
-        </div>`;
-    }).join('')}</div>`;
+    const data = await API.getUpgradeTargets(item.id);
+    const tiers = data.tiers || [];
+    state.upgradeTiers = tiers;
+    state.upgradeTargets = data.targets || [];
+    renderUpgradeChanceTiers(tiers);
   } catch (err) {
     showToast(err.message, 'error');
   }
 }
 
-function selectUpgradeTarget(targetId) {
-  state.upgradeTargetId = targetId;
-  const item = (state.user.inventory || []).find(i => i.id === state.upgradeSelectedId);
-  const target = state.upgradeTargets.find(t => t.id === targetId);
-  if (!item || !target) return;
+function renderUpgradeChanceTiers(tiers) {
+  const box = $('#upgrade-chance-tiers');
+  if (!box) return;
+  const list = tiers && tiers.length
+    ? tiers
+    : [90, 75, 60, 50, 40, 25, 10].map(pct => ({ pct, available: false, count: 0 }));
+  box.innerHTML = list.map(t => {
+    const disabled = !t.available;
+    const active = state.upgradeDesiredChance === t.pct ? ' active' : '';
+    return `<button type="button" class="up-chance-btn${active}" data-pct="${t.pct}"
+      ${disabled ? 'disabled' : ''}
+      onclick="selectUpgradeChance(${t.pct})">${t.pct}%</button>`;
+  }).join('');
+  if (!list.some(t => t.available)) {
+    box.innerHTML += '<p class="upgrade-hint" style="margin-top:10px">Нет доступных целей для этого скина</p>';
+  }
+}
 
-  document.querySelectorAll('#upgrade-target-list .upgrade-card').forEach(el => {
-    el.classList.toggle('selected', decodeURIComponent(el.getAttribute('data-tid') || '') === targetId);
+function selectUpgradeChance(pct) {
+  if (!state.upgradeSelectedId) return;
+  state.upgradeDesiredChance = pct;
+  document.querySelectorAll('.up-chance-btn').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.pct) === pct);
   });
-
-  let chance = (item.price / target.price) * 100;
-  if (chance > 95) chance = 95;
-  if (chance < 10) chance = 10;
-  updateUpgradeDial(chance);
-  renderUpgradeSlot('to', target);
+  // полоска показывает выбранный %
+  updateUpgradeDial(pct);
+  renderUpgradeSlot('to', {
+    name: `Случайный скин ≈${pct}%`,
+    price: null,
+    rarity: 'classified',
+    _placeholder: true
+  });
   $('#upgrade-btn').disabled = false;
 }
 
 async function doUpgrade() {
-  if (state.upgradeBusy || !state.upgradeSelectedId || !state.upgradeTargetId) return;
+  if (state.upgradeBusy || !state.upgradeSelectedId || !state.upgradeDesiredChance) return;
   state.upgradeBusy = true;
   $('#upgrade-btn').disabled = true;
   $('#upgrade-result').style.display = 'none';
 
   try {
-    const data = await API.upgrade(state.upgradeSelectedId, state.upgradeTargetId);
+    const data = await API.upgrade(state.upgradeSelectedId, state.upgradeDesiredChance);
     state.user.inventory = data.inventory;
     state.user.balance = data.balance;
     renderBalance();
     renderInventory();
     renderStats();
 
-    // Анимация: зелёная зона = шанс, маркер едет и останавливается
-    await playUpgradeAnimation(data.chance, data.success);
+    // показать выбранную сервером цель в слоте
+    if (data.target) renderUpgradeSlot('to', data.target);
+    const animChance = data.chance != null ? data.chance : state.upgradeDesiredChance;
+    await playUpgradeAnimation(animChance, data.success);
     setTimeout(() => loadLiveDrops(), 300);
     setTimeout(() => loadLiveDrops(), 1800);
 
@@ -1557,22 +1564,26 @@ async function doUpgrade() {
     box.style.display = 'block';
     if (data.success) {
       SFX.win('classified');
+      const tName = data.item ? data.item.name : (data.target && data.target.name) || '';
+      const tPrice = data.item ? data.item.price : (data.target && data.target.price) || 0;
       box.innerHTML = `
         <div class="result-card" style="border-color:var(--success)">
           <div class="skin-title">Успех!</div>
           <div class="rarity-name" style="color:var(--success)">Апгрейд прошёл</div>
-          <div class="skin-title" style="font-size:16px;margin-top:8px">${data.item.name}</div>
-          <div class="skin-price">${data.item.price.toLocaleString('ru-RU')} 🪙</div>
+          <div class="skin-title" style="font-size:16px;margin-top:8px">${tName}</div>
+          <div class="skin-price">${Number(tPrice).toLocaleString('ru-RU')} 🪙</div>
           <div style="font-size:12px;color:var(--text-muted);margin-top:8px">Шанс был ${data.chance}%</div>
         </div>`;
       showToast('Апгрейд успешен!', 'success');
     } else {
       SFX.error();
+      const tName = data.target ? data.target.name : '';
       box.innerHTML = `
         <div class="result-card" style="border-color:var(--danger)">
           <div class="skin-title">Неудача</div>
           <div class="rarity-name" style="color:var(--danger)">Скин потерян</div>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:8px">Шанс был ${data.chance}%</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:6px">Цель была: ${tName}</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:4px">Шанс был ${data.chance}%</div>
         </div>`;
       showToast('Апгрейд не удался', 'error');
     }

@@ -64,8 +64,8 @@ const API = {
   getUpgradeTargets(inventoryId) {
     return this.request('GET', `/upgrade/targets?inventoryId=${inventoryId || 0}`);
   },
-  upgrade(inventoryId, targetSkinId) {
-    return this.request('POST', '/upgrade', { inventoryId, targetSkinId });
+  upgrade(inventoryId, desiredChance) {
+    return this.request('POST', '/upgrade', { inventoryId, desiredChance });
   },
 
   // Admin
