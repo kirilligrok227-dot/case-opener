@@ -54,7 +54,19 @@ const SKIN_IMAGES = {
   "k13": "assets/skin_karambit_doppler.jpg",
   "k14": "assets/skin_butterfly_fade.jpg",
   "k15": "assets/skin_karambit_doppler.jpg",
-  "k16": "assets/skin_m9_crimson.jpg"
+  "k16": "assets/skin_m9_crimson.jpg",
+  "l1": "assets/future/fut_57_hardened.jpg",
+  "l2": "assets/future/fut_tec9_fuel.jpg",
+  "l3": "assets/future/fut_nova_antique.jpg",
+  "l4": "assets/future/fut_xm_seasons.jpg",
+  "l5": "assets/future/fut_mag7_heat.jpg",
+  "l6": "assets/future/fut_mp9_food.jpg",
+  "l7": "assets/future/fut_mac10_neon.jpg",
+  "l8": "assets/future/fut_famas_pulse.jpg",
+  "l9": "assets/future/fut_p90_asiimov.jpg",
+  "l10": "assets/future/fut_ak_vulcan.jpg",
+  "l11": "assets/future/fut_awp_dragon.jpg",
+  "l12": "assets/future/fut_karambit_emerald.jpg"
 };
 
 const WEAPON_IMAGES = {
@@ -198,6 +210,19 @@ const CASES = [
 
 function getWeaponImage(weapon) {
   return WEAPON_IMAGES[weapon] || "assets/ak47.jpg";
+}
+
+/** Редкость из каталога по skin_id (инвентарь/выдача) */
+function resolveSkinRarity(skin) {
+  if (!skin) return 'milspec';
+  const id = skin.skin_id || skin.baseId || (typeof skin.id === 'string' ? skin.id : null);
+  if (id != null && typeof CASES !== 'undefined') {
+    for (const c of CASES) {
+      const found = (c.skins || []).find(s => s.id === id);
+      if (found && found.rarity) return found.rarity;
+    }
+  }
+  return skin.rarity || 'milspec';
 }
 
 function getSkinImage(skin) {

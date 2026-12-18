@@ -34,8 +34,23 @@ const API = {
   dailyClaim() {
     return this.request('POST', '/daily-claim');
   },
-  openCase(caseId) {
-    return this.request('POST', '/open-case', { caseId });
+  openCase(caseId, count = 1) {
+    return this.request('POST', '/open-case', { caseId, count });
+  },
+  getBattles() {
+    return this.request('GET', '/battles');
+  },
+  getBattle(id) {
+    return this.request('GET', '/battles/' + id);
+  },
+  createBattle(caseId, count) {
+    return this.request('POST', '/battles', { caseId, count });
+  },
+  joinBattle(id) {
+    return this.request('POST', '/battles/' + id + '/join');
+  },
+  cancelBattle(id) {
+    return this.request('POST', '/battles/' + id + '/cancel');
   },
   sell(inventoryId) {
     return this.request('POST', '/sell', { inventoryId });

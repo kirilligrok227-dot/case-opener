@@ -54,6 +54,8 @@ function load() {
       recentDrops: [],
       trades: [],
       nextTradeId: 1,
+      battles: [],
+      nextBattleId: 1,
       chances: { ...DEFAULT_CHANCES },
       wearChances: DEFAULT_WEAR.map(w => ({ ...w })),
       globalStats: { totalOpens: 0, ...emptyRarityStats() }
@@ -77,6 +79,11 @@ function load() {
   const data = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
   // Миграции для старых сохранений
   if (!data.chances) data.chances = { ...DEFAULT_CHANCES };
+  // Если ранее глобально поменяли под Legend — вернуть обычные
+  if (data.chances && data.chances.covert === 0.26 && data.chances.special === 0.64) {
+    data.chances.covert = 0.64;
+    data.chances.special = 0.26;
+  }
   if (!data.wearChances) data.wearChances = DEFAULT_WEAR.map(w => ({ ...w }));
   if (!data.globalStats) data.globalStats = { totalOpens: 0, ...emptyRarityStats() };
   if (!data.messages) data.messages = [];
@@ -87,6 +94,8 @@ function load() {
   if (!data.recentDrops) data.recentDrops = [];
   if (!data.trades) data.trades = [];
   if (!data.nextTradeId) data.nextTradeId = 1;
+  if (!data.battles) data.battles = [];
+  if (!data.nextBattleId) data.nextBattleId = 1;
   if (!data.nextMsgId) data.nextMsgId = 1;
   data.users.forEach(u => {
     if (!u.stats) u.stats = emptyRarityStats();
@@ -391,6 +400,34 @@ const store = {
     save(db);
   },
 
+
+  createBattle(battle) {
+    if (!db.battles) db.battles = [];
+    if (!db.nextBattleId) db.nextBattleId = 1;
+    battle.id = db.nextBattleId++;
+    battle.created_at = new Date().toISOString();
+    db.battles.unshift(battle);
+    // keep last 80
+    if (db.battles.length > 80) db.battles = db.battles.slice(0, 80);
+    save(db);
+    return battle;
+  },
+
+  getBattles() {
+    return (db.battles || []).map(b => ({ ...b }));
+  },
+
+  getBattle(id) {
+    return (db.battles || []).find(b => b.id === Number(id)) || null;
+  },
+
+  updateBattle(id, patch) {
+    const b = (db.battles || []).find(x => x.id === Number(id));
+    if (!b) return null;
+    Object.assign(b, patch);
+    save(db);
+    return { ...b };
+  },
   addDrop(username, skin, meta = {}) {
     if (!db.recentDrops) db.recentDrops = [];
     const drop = {

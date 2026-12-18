@@ -232,35 +232,51 @@ app.post('/api/daily-claim', auth, (req, res) => {
 // ===== Game =====
 app.post('/api/open-case', auth, (req, res) => {
   const { caseId } = req.body || {};
+  let count = parseInt(req.body?.count, 10);
+  if (!Number.isFinite(count) || count < 1) count = 1;
+  const allowed = [1, 2, 3, 5, 10];
+  if (!allowed.includes(count)) {
+    return res.status(400).json({ error: 'Можно открыть 1, 2, 3, 5 или 10 кейсов' });
+  }
   if (!caseId) return res.status(400).json({ error: 'Укажите кейс' });
 
   const caseData = getCase(caseId);
   if (!caseData) return res.status(400).json({ error: 'Кейс не найден' });
 
-  const totalCost = caseData.price + caseData.keyPrice;
+  const unitCost = caseData.price + caseData.keyPrice;
+  const totalCost = unitCost * count;
   const user = store.findUserById(req.user.id);
   if (!user || user.balance < totalCost) {
     return res.status(400).json({ error: 'Недостаточно средств' });
   }
 
   const personal = user.personalChances || null;
-  const wonSkin = rollSkin(caseData, personal);
+  const items = [];
+  const skins = [];
+
+  for (let i = 0; i < count; i++) {
+    const wonSkin = rollSkin(caseData, personal);
+    store.recordOpen(user.id, wonSkin.rarity, wonSkin.statTrak);
+    store.addDrop(user.username, wonSkin, { source: 'case', caseName: caseData.name });
+    const item = store.addInventoryItem(user.id, wonSkin);
+    items.push(item);
+    skins.push(wonSkin);
+  }
 
   store.updateUser(user.id, {
     balance: user.balance - totalCost,
-    opened_count: (user.opened_count || 0) + 1
+    opened_count: (user.opened_count || 0) + count
   });
 
-  store.recordOpen(user.id, wonSkin.rarity, wonSkin.statTrak);
-  store.addDrop(user.username, wonSkin, { source: 'case', caseName: caseData.name });
-
-  const item = store.addInventoryItem(user.id, wonSkin);
   const updated = store.findUserById(user.id);
-
+  // совместимость: item/skin = первый (для старого клиента)
   res.json({
     balance: updated.balance,
-    item,
-    skin: wonSkin,
+    count,
+    items,
+    skins,
+    item: items[0],
+    skin: skins[0],
     stats: updated.stats,
     globalStats: store.getGlobalStats()
   });
@@ -595,6 +611,191 @@ app.post('/api/admin/chances/reset', auth, adminOnly, (req, res) => {
   res.json(store.resetChances());
 });
 
+
+
+// ===== Battles (1v1) =====
+app.get('/api/battles', auth, (req, res) => {
+  const list = store.getBattles().slice(0, 40).map(b => ({
+    id: b.id,
+    caseId: b.caseId,
+    caseName: b.caseName,
+    count: b.count,
+    unitCost: b.unitCost,
+    totalCost: b.totalCost,
+    status: b.status,
+    creatorId: b.creatorId,
+    creatorName: b.creatorName,
+    joinerId: b.joinerId || null,
+    joinerName: b.joinerName || null,
+    winnerId: b.winnerId || null,
+    winnerName: b.winnerName || null,
+    creatorTotal: b.creatorTotal,
+    joinerTotal: b.joinerTotal,
+    isDraw: !!b.isDraw,
+    created_at: b.created_at,
+    finished_at: b.finished_at || null
+  }));
+  res.json(list);
+});
+
+app.get('/api/battles/:id', auth, (req, res) => {
+  const b = store.getBattle(req.params.id);
+  if (!b) return res.status(404).json({ error: 'Батл не найден' });
+  res.json(b);
+});
+
+app.post('/api/battles', auth, (req, res) => {
+  const caseId = req.body && req.body.caseId;
+  let count = parseInt(req.body && req.body.count, 10);
+  if (![1, 2, 3, 5, 10].includes(count)) count = 1;
+  const caseData = getCase(caseId);
+  if (!caseData) return res.status(400).json({ error: 'Кейс не найден' });
+
+  const user = store.findUserById(req.user.id);
+  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+  const unitCost = caseData.price + caseData.keyPrice;
+  const totalCost = unitCost * count;
+  if (user.balance < totalCost) {
+    return res.status(400).json({ error: 'Недостаточно средств' });
+  }
+
+  store.updateUser(user.id, { balance: user.balance - totalCost });
+
+  const battle = store.createBattle({
+    caseId: caseData.id,
+    caseName: caseData.name,
+    count,
+    unitCost,
+    totalCost,
+    status: 'open',
+    creatorId: user.id,
+    creatorName: user.username,
+    joinerId: null,
+    joinerName: null,
+    creatorSkins: null,
+    joinerSkins: null,
+    creatorTotal: null,
+    joinerTotal: null,
+    winnerId: null,
+    winnerName: null,
+    isDraw: false
+  });
+
+  const updated = store.findUserById(user.id);
+  res.json({ battle, balance: updated.balance });
+});
+
+app.post('/api/battles/:id/join', auth, (req, res) => {
+  const battle = store.getBattle(req.params.id);
+  if (!battle) return res.status(404).json({ error: 'Батл не найден' });
+  if (battle.status !== 'open') return res.status(400).json({ error: 'Батл уже недоступен' });
+  if (battle.creatorId === req.user.id) {
+    return res.status(400).json({ error: 'Нельзя вступить в свой батл' });
+  }
+
+  const joiner = store.findUserById(req.user.id);
+  if (!joiner) return res.status(404).json({ error: 'Пользователь не найден' });
+  if (joiner.balance < battle.totalCost) {
+    return res.status(400).json({ error: 'Недостаточно средств' });
+  }
+
+  const caseData = getCase(battle.caseId);
+  if (!caseData) return res.status(400).json({ error: 'Кейс не найден' });
+
+  const creator = store.findUserById(battle.creatorId);
+  if (!creator) return res.status(400).json({ error: 'Создатель не найден' });
+
+  store.updateUser(joiner.id, { balance: joiner.balance - battle.totalCost });
+
+  const creatorPers = creator.personalChances || null;
+  const joinerPers = joiner.personalChances || null;
+
+  const creatorSkins = [];
+  const joinerSkins = [];
+  for (let i = 0; i < battle.count; i++) {
+    creatorSkins.push(rollSkin(caseData, creatorPers));
+    joinerSkins.push(rollSkin(caseData, joinerPers));
+  }
+
+  const creatorTotal = creatorSkins.reduce((s, x) => s + (Number(x.price) || 0), 0);
+  const joinerTotal = joinerSkins.reduce((s, x) => s + (Number(x.price) || 0), 0);
+
+  let winnerId = null;
+  let winnerName = null;
+  let isDraw = false;
+  if (creatorTotal > joinerTotal) {
+    winnerId = creator.id;
+    winnerName = creator.username;
+  } else if (joinerTotal > creatorTotal) {
+    winnerId = joiner.id;
+    winnerName = joiner.username;
+  } else {
+    isDraw = true;
+  }
+
+  const allSkins = creatorSkins.concat(joinerSkins);
+
+  if (isDraw) {
+    for (const sk of creatorSkins) {
+      store.recordOpen(creator.id, sk.rarity, sk.statTrak);
+      store.addInventoryItem(creator.id, sk);
+    }
+    for (const sk of joinerSkins) {
+      store.recordOpen(joiner.id, sk.rarity, sk.statTrak);
+      store.addInventoryItem(joiner.id, sk);
+    }
+  } else {
+    const winId = winnerId;
+    const winUser = store.findUserById(winId);
+    for (const sk of allSkins) {
+      store.recordOpen(winId, sk.rarity, sk.statTrak);
+      if (winUser) store.addDrop(winUser.username, sk, { source: 'case', caseName: 'Battle · ' + caseData.name });
+      store.addInventoryItem(winId, sk);
+    }
+  }
+
+  store.updateUser(creator.id, {
+    opened_count: (creator.opened_count || 0) + battle.count
+  });
+  const joinerFresh = store.findUserById(joiner.id);
+  store.updateUser(joiner.id, {
+    opened_count: ((joinerFresh && joinerFresh.opened_count) || joiner.opened_count || 0) + battle.count
+  });
+
+  const finished = store.updateBattle(battle.id, {
+    status: 'finished',
+    joinerId: joiner.id,
+    joinerName: joiner.username,
+    creatorSkins,
+    joinerSkins,
+    creatorTotal,
+    joinerTotal,
+    winnerId,
+    winnerName,
+    isDraw,
+    finished_at: new Date().toISOString()
+  });
+
+  const me = store.findUserById(req.user.id);
+  res.json({ battle: finished, balance: me.balance });
+});
+
+app.post('/api/battles/:id/cancel', auth, (req, res) => {
+  const battle = store.getBattle(req.params.id);
+  if (!battle) return res.status(404).json({ error: 'Батл не найден' });
+  if (battle.status !== 'open') return res.status(400).json({ error: 'Нельзя отменить' });
+  if (battle.creatorId !== req.user.id && !req.user.isAdmin) {
+    return res.status(403).json({ error: 'Только создатель' });
+  }
+  const creator = store.findUserById(battle.creatorId);
+  if (creator) {
+    store.updateUser(creator.id, { balance: creator.balance + battle.totalCost });
+  }
+  store.updateBattle(battle.id, { status: 'cancelled' });
+  const me = store.findUserById(req.user.id);
+  res.json({ ok: true, balance: me ? me.balance : 0 });
+});
 
 // ===== Chat =====
 app.get('/api/chat', auth, (req, res) => {

@@ -115,8 +115,19 @@ function rollWear() {
   return wears[2] || wears[0];
 }
 
+function applyCaseChanceOverrides(caseData, baseChances) {
+  const chances = { ...baseChances };
+  // Только Legend: Dragon Lore (covert) реже, нож (special) чаще
+  if (caseData && caseData.id === 'legend') {
+    chances.covert = 0.26;
+    chances.special = 0.64;
+  }
+  return chances;
+}
+
 function rollSkin(caseData, personalChances) {
-  const chances = personalChances || store.getChances();
+  const chanceSource = personalChances || store.getChances();
+  const chances = applyCaseChanceOverrides(caseData, chanceSource);
   const rand = Math.random() * 100;
 
   // Идём от редкого к частому
@@ -134,22 +145,22 @@ function rollSkin(caseData, personalChances) {
   }
 
   const possible = caseData.skins.filter(s => s.rarity === rarity);
-  const base = possible.length
+  const skinBase = possible.length
     ? possible[Math.floor(Math.random() * possible.length)]
     : caseData.skins[Math.floor(Math.random() * caseData.skins.length)];
 
   const wear = rollWear();
   const isStatTrak = Math.random() * 100 < (chances.statTrak || 10);
 
-  let price = Math.round(base.price * wear.priceMult);
+  let price = Math.round(skinBase.price * wear.priceMult);
   if (isStatTrak) price = Math.round(price * STATTRAK_MULT);
 
   return {
-    id: base.id,
-    name: isStatTrak ? `StatTrak™ ${base.name}` : base.name,
-    baseName: base.name,
-    weapon: base.weapon,
-    rarity: base.rarity,
+    id: skinBase.id,
+    name: isStatTrak ? `StatTrak™ ${skinBase.name}` : skinBase.name,
+    baseName: skinBase.name,
+    weapon: skinBase.weapon,
+    rarity: skinBase.rarity,
     price,
     wear: wear.id,
     wearName: wear.name,
@@ -187,4 +198,5 @@ function findBaseSkin(skinId) {
   return getAllBaseSkins().find(s => s.id === skinId) || null;
 }
 
-module.exports = { CASES, RARITY_META, rollSkin, getCase, getAllBaseSkins, findBaseSkin, WEAR_TIERS, STATTRAK_MULT };
+module.exports = { CASES, RARITY_META, rollSkin, getCase, getAllBaseSkins, findBaseSkin,
+  applyCaseChanceOverrides, WEAR_TIERS, STATTRAK_MULT };

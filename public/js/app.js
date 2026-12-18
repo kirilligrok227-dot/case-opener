@@ -186,35 +186,50 @@ function renderCases() {
 
 function renderInventory() {
   const container = $('#inventory-list');
-  const inv = (state.user?.inventory || []).map(it => ({ ...it, rarity: resolveSkinRarity(it) }));
-  if (inv.length === 0) {
+  if (!container) return;
+  try {
+    const raw = state.user?.inventory || [];
+    const inv = raw.map(it => {
+      let rarity = it.rarity || 'milspec';
+      try {
+        if (typeof resolveSkinRarity === 'function') rarity = resolveSkinRarity(it) || rarity;
+      } catch (_) {}
+      return Object.assign({}, it, { rarity });
+    });
+    if (inv.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="icon">🎒</div>
+          <p>Инвентарь пуст</p>
+          <p class="inv-empty-hint">Открой кейсы — сюда попадут скины</p>
+        </div>`;
+      return;
+    }
     container.innerHTML = `
-      <div class="empty-state">
-        <div class="icon">🎒</div>
-        <p>Инвентарь пуст</p>
-        <p class="inv-empty-hint">Открой кейсы — сюда попадут скины</p>
+      <div class="inventory-grid">
+        ${inv.map(item => {
+          const rarity = (typeof RARITIES !== 'undefined' && RARITIES[item.rarity]) || { color: '#888', name: item.rarity || '' };
+          const img = typeof getSkinImage === 'function' ? getSkinImage(item) : 'assets/ak47.jpg';
+          const wearText = item.wearName || '';
+          const stBadge = item.statTrak ? '<span class="st-badge">ST</span>' : '';
+          const rClass = 'rarity-' + (item.rarity || 'milspec');
+          const price = Number(item.price) || 0;
+          const name = String(item.name || 'Скин').replace(/</g, '&lt;');
+          return `
+            <div class="inv-item ${rClass}">
+              <div class="rarity-bar" style="background:${rarity.color};color:${rarity.color}"></div>
+              <img src="${img}" alt="" />
+              <div class="name">${stBadge}${name}</div>
+              <div class="wear-label">${wearText}</div>
+              <div class="price">${price.toLocaleString('ru-RU')} 🪙</div>
+              <button class="sell-btn" onclick="sellItem(${item.id})">Продать</button>
+            </div>`;
+        }).join('')}
       </div>`;
-    return;
+  } catch (err) {
+    console.error('renderInventory', err);
+    container.innerHTML = '<p class="upgrade-hint">Ошибка отображения инвентаря. Обнови страницу (Ctrl+F5).</p>';
   }
-  container.innerHTML = `
-    <div class="inventory-grid">
-      ${inv.map(item => {
-        const rarity = RARITIES[item.rarity] || { color: '#888' };
-        const img = getSkinImage(item);
-        const wearText = item.wearName || '';
-        const stBadge = item.statTrak ? '<span class="st-badge">ST</span>' : '';
-        const rClass = 'rarity-' + (item.rarity || 'milspec');
-        return `
-          <div class="inv-item ${rClass}">
-            <div class="rarity-bar" style="background:${rarity.color};color:${rarity.color}"></div>
-            <img src="${img}" alt="${item.name}" />
-            <div class="name">${stBadge}${item.name}</div>
-            <div class="wear-label">${wearText}</div>
-            <div class="price">${item.price.toLocaleString('ru-RU')} 🪙</div>
-            <button class="sell-btn" onclick="sellItem(${item.id})">Продать</button>
-          </div>`;
-      }).join('')}
-    </div>`;
 }
 
 // ========== Navigation ==========
@@ -228,6 +243,7 @@ function setupNavigation() {
       $(`#section-${target}`)?.classList.add('active');
       if (target === 'inventory') renderInventory();
       if (target === 'cases') renderCases();
+      if (target === 'battles') loadBattles();
       if (target === 'leaderboard') loadLeaderboard();
       if (target === 'admin') { loadAdminBackup(); fillAdminGrantSelects(); }
       if (target === 'stats') renderStats();
@@ -399,16 +415,29 @@ function showOpenScreen(caseData) {
 
   $('#open-case-icon').innerHTML = `<img src="${caseData.image}" alt="${caseData.name}" />`;
   $('#open-case-name').textContent = caseData.name;
-  const total = caseData.price + caseData.keyPrice;
-  $('#open-case-price').innerHTML =
-    `<span class="open-meta">Кейс ${caseData.price} + Ключ ${caseData.keyPrice} = <b style="color:var(--gold)">${total} 🪙</b></span>`;
+  const unit = caseData.price + caseData.keyPrice;
+  const count = state.openCount || 1;
+  const total = unit * count;
+  if (count > 1) {
+    $('#open-case-price').innerHTML =
+      `<span class="open-meta">×${count}: кейс ${caseData.price} + ключ ${caseData.keyPrice} = <b style="color:var(--gold)">${unit} 🪙</b> · итого <b style="color:var(--gold)">${total.toLocaleString('ru-RU')} 🪙</b></span>`;
+  } else {
+    $('#open-case-price').innerHTML =
+      `<span class="open-meta">Кейс ${caseData.price} + Ключ ${caseData.keyPrice} = <b style="color:var(--gold)">${unit} 🪙</b></span>`;
+  }
 
   renderCaseContents(caseData);
 
-  const totalCost = caseData.price + caseData.keyPrice;
+  // sync count buttons
+  document.querySelectorAll('.open-count-btn').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.count) === count);
+  });
+
   const btn = $('#open-btn');
-  btn.disabled = state.user.balance < totalCost || state.isSpinning;
-  btn.textContent = state.user.balance < totalCost ? 'Недостаточно средств' : 'Открыть кейс';
+  btn.disabled = state.user.balance < total || state.isSpinning;
+  if (state.user.balance < total) btn.textContent = 'Недостаточно средств';
+  else if (count > 1) btn.textContent = `Открыть ×${count}`;
+  else btn.textContent = 'Открыть кейс';
 
   $('#result-area').style.display = 'none';
   $('#reel-container').style.display = 'none';
@@ -429,9 +458,16 @@ function renderCaseContents(caseData) {
     return (b.price || 0) - (a.price || 0);
   });
 
-  // Примерные шансы (глобальные; персональные могут отличаться)
-  const ch = (state.user && state.user.chances) || {};
+  // Шансы: глобальные, для Legend — свои covert/special
+  const ch = { ...((state.user && state.user.chances) || {}) };
   const defaults = { milspec: 79.92, restricted: 15.98, classified: 3.2, covert: 0.64, special: 0.26 };
+  for (const k of Object.keys(defaults)) {
+    if (ch[k] == null) ch[k] = defaults[k];
+  }
+  if (caseData && caseData.id === 'legend') {
+    ch.covert = 0.26;
+    ch.special = 0.64;
+  }
   const labels = [
     ['special', '★ Special'],
     ['covert', 'Covert'],
@@ -442,7 +478,7 @@ function renderCaseContents(caseData) {
   if (odds) {
     odds.innerHTML = labels.map(([key, name]) => {
       const r = RARITIES[key] || { color: '#888' };
-      const val = ch[key] != null ? ch[key] : defaults[key];
+      const val = ch[key];
       return `<span class="odds-chip" style="border-color:${r.color};color:${r.color}">${name} ${Number(val).toFixed(2)}%</span>`;
     }).join('');
   }
@@ -469,7 +505,9 @@ function backToCases() {
 async function openCase() {
   if (state.isSpinning || !state.currentCase || !state.user) return;
 
-  const totalCost = state.currentCase.price + state.currentCase.keyPrice;
+  const count = state.openCount || 1;
+  const unitCost = state.currentCase.price + state.currentCase.keyPrice;
+  const totalCost = unitCost * count;
   if (state.user.balance < totalCost) {
     showToast('Недостаточно монет', 'error');
     return;
@@ -480,33 +518,61 @@ async function openCase() {
   $('#result-area').style.display = 'none';
   const contents = $('#case-contents');
   if (contents) contents.style.display = 'none';
-  $('#reel-container').style.display = 'block';
-  SFX.spinStart();
 
   try {
-    // Сервер сам роллит скин — клиент не может подставить нужный
-    const data = await API.openCase(state.currentCase.id);
-    const wonSkin = data.skin;
+    const data = await API.openCase(state.currentCase.id, count);
+    const skins = data.skins || (data.skin ? [data.skin] : []);
+    const items = data.items || (data.item ? [data.item] : []);
 
     state.user.balance = data.balance;
-    state.user.openedCount = (state.user.openedCount || 0) + 1;
+    state.user.openedCount = (state.user.openedCount || 0) + count;
     state.user.inventory = state.user.inventory || [];
-    state.user.inventory.unshift(data.item);
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i]) state.user.inventory.unshift(items[i]);
+    }
     if (data.stats) state.user.stats = data.stats;
     if (data.globalStats) state.user.globalStats = data.globalStats;
     renderBalance();
     renderStats();
 
-    startReelAnimation(wonSkin);
-
-    const wait = (state.reelDurationMs || 5000) + 400;
-    setTimeout(() => {
-      state.isSpinning = false;
-      SFX.spinStop();
-      SFX.win(wonSkin.rarity);
-      showResult(wonSkin, data.item.id);
-      loadLiveDrops();
-    }, wait);
+    if (count === 1 && skins[0]) {
+      $('#reel-container').style.display = 'block';
+      SFX.spinStart();
+      startReelAnimation(skins[0]);
+      const wait = (state.reelDurationMs || 5000) + 400;
+      setTimeout(() => {
+        state.isSpinning = false;
+        SFX.spinStop();
+        SFX.win(skins[0].rarity);
+        showResult(skins[0], items[0] && items[0].id);
+        renderInventory();
+        if (typeof renderUpgrade === 'function') renderUpgrade();
+        loadLiveDrops();
+        showOpenScreen(state.currentCase);
+      }, wait);
+    } else {
+      $('#reel-container').style.display = 'none';
+      SFX.spinStart();
+      setTimeout(() => {
+        state.isSpinning = false;
+        SFX.spinStop();
+        const best = skins.reduce((a, b) => {
+          const order = { special: 5, covert: 4, classified: 3, restricted: 2, milspec: 1 };
+          return (order[b.rarity] || 0) >= (order[a.rarity] || 0) ? b : a;
+        }, skins[0] || { rarity: 'milspec' });
+        SFX.win(best.rarity);
+        showMultiResults(skins, items);
+        renderInventory();
+        if (typeof renderUpgrade === 'function') renderUpgrade();
+        loadLiveDrops();
+        showOpenScreen(state.currentCase);
+        // keep results visible
+        const ra = $('#result-area');
+        if (ra) ra.style.display = 'block';
+        const cont = $('#case-contents');
+        if (cont) cont.style.display = 'none';
+      }, 600);
+    }
   } catch (err) {
     state.isSpinning = false;
     SFX.spinStop();
@@ -515,6 +581,31 @@ async function openCase() {
     $('#open-btn').disabled = false;
     showToast(err.message, 'error');
   }
+}
+
+function showMultiResults(skins, items) {
+  const resultArea = $('#result-area');
+  if (!resultArea) return;
+  resultArea.style.display = 'block';
+  const cards = (skins || []).map((skin, idx) => {
+    const rarity = (RARITIES && RARITIES[skin.rarity]) || { color: '#888', name: skin.rarity || '' };
+    const img = getSkinImage(skin);
+    const st = skin.statTrak ? '<span class="st-badge">ST</span>' : '';
+    const wear = skin.wearName ? `<div class="wear-label">${skin.wearName}</div>` : '';
+    const name = String(skin.name || '').replace(/</g, '&lt;');
+    const price = Number(skin.price || 0).toLocaleString('ru-RU');
+    return `<div class="multi-drop-card" style="border-color:${rarity.color}">
+      <div class="rarity-bar" style="background:${rarity.color}"></div>
+      <img src="${img}" alt="" />
+      <div class="name">${st}${name}</div>
+      ${wear}
+      <div class="price" style="color:${rarity.color}">${price} 🪙</div>
+    </div>`;
+  }).join('');
+  const totalVal = (skins || []).reduce((s, x) => s + (Number(x.price) || 0), 0);
+  resultArea.innerHTML = `
+    <div class="multi-drop-head">Выпало ×${(skins || []).length} · сумма ${totalVal.toLocaleString('ru-RU')} 🪙</div>
+    <div class="multi-drop-grid">${cards}</div>`;
 }
 
 function startReelAnimation(wonSkin) {
@@ -613,17 +704,19 @@ function startReelAnimation(wonSkin) {
 }
 
 function showResult(skin, invId) {
-  const rarity = RARITIES[skin.rarity];
+  const rarity = (RARITIES && RARITIES[skin.rarity]) || { color: '#888', name: skin.rarity || 'Unknown' };
   const resultArea = $('#result-area');
+  if (!resultArea) return;
   resultArea.style.display = 'block';
   const stLine = skin.statTrak ? '<div class="st-label">StatTrak™</div>' : '';
   const wearLine = skin.wearName ? `<div class="wear-label-big">${skin.wearName}</div>` : '';
   const rClass = 'rarity-' + (skin.rarity || 'milspec');
+  const safeName = String(skin.name || '').replace(/</g, '&lt;');
   resultArea.innerHTML = `
     <div class="result-card ${rClass}" style="border-color:${rarity.color}">
-      <img src="${getSkinImage(skin)}" alt="${skin.name}" />
+      <img src="${getSkinImage(skin)}" alt="" />
       ${stLine}
-      <div class="skin-title">${skin.name}</div>
+      <div class="skin-title">${safeName}</div>
       <div class="rarity-name" style="color:${rarity.color}">${rarity.name}</div>
       ${wearLine}
       <div class="skin-price">${skin.price.toLocaleString('ru-RU')} 🪙</div>
@@ -1167,17 +1260,16 @@ function playUpgradeAnimation(chance, success) {
     const arrow = $('#up-dial-arrow');
     const ring = $('#up-dial-ring');
     const label = $('#upgrade-anim-label');
-    if (!arrow) {
-      resolve();
-      return;
-    }
+    const chanceEl = $('#upgrade-chance');
+    const sub = $('#up-dial-sub');
 
-    // chance в процентах 1–95
-    let winPct = Number(chance) || 1;
-    if (winPct > 0 && winPct <= 1) winPct = winPct * 100;
+    let winPct = Number(chance);
+    if (!isFinite(winPct) || winPct <= 0) winPct = 1;
+    // если пришло 0.xx — это доля, иначе проценты
+    if (winPct > 0 && winPct <= 1) winPct *= 100;
     winPct = Math.max(1, Math.min(95, winPct));
 
-    // Кольцо не крутится
+    // Кольцо статичное, сектора обновляем
     if (ring) {
       ring.style.transition = 'none';
       ring.style.transform = 'none';
@@ -1190,43 +1282,68 @@ function playUpgradeAnimation(chance, success) {
       label.style.color = 'var(--text-muted)';
     }
 
-    // Кольцо: from -90deg, 0° = верх = начало зелёной зоны, дальше по часовой.
-    // Стрелка rotate(0) смотрит вверх. landDeg — угол острия от верха по часовой.
+    // Зелёная зона: от ВЕРХА по часовой, 0..greenDeg
+    // Стрелка rotate(0) = остриё вверх (на начало зоны)
     const greenDeg = (winPct / 100) * 360;
     let landDeg;
     if (success) {
-      const pad = Math.max(4, Math.min(greenDeg * 0.15, 15));
-      const lo = pad;
-      const hi = Math.max(lo + 2, greenDeg - pad);
-      landDeg = lo + Math.random() * (hi - lo);
+      // строго внутри зелёного (отступ минимум 12°)
+      const pad = Math.max(12, greenDeg * 0.18);
+      const lo = Math.min(pad, greenDeg / 3);
+      const hi = Math.max(lo + 3, greenDeg - pad);
+      landDeg = lo + Math.random() * Math.max(3, hi - lo);
+      if (landDeg >= greenDeg) landDeg = greenDeg * 0.5;
     } else {
-      const redSize = 360 - greenDeg;
-      const pad = Math.max(4, Math.min(redSize * 0.15, 15));
+      const pad = Math.max(12, (360 - greenDeg) * 0.18);
       const lo = greenDeg + pad;
-      const hi = Math.max(lo + 2, 360 - pad);
-      landDeg = lo + Math.random() * (hi - lo);
+      const hi = 360 - Math.min(pad, 20);
+      if (lo >= hi) landDeg = (greenDeg + 360) / 2;
+      else landDeg = lo + Math.random() * (hi - lo);
     }
+    // нормализуем
+    landDeg = ((landDeg % 360) + 360) % 360;
+    if (success && landDeg >= greenDeg) landDeg = greenDeg * 0.4;
+    if (!success && landDeg < greenDeg) landDeg = Math.min(359, greenDeg + 20);
 
-    const spins = 8 + Math.floor(Math.random() * 5);
+    const spins = 9 + Math.floor(Math.random() * 4); // 9–12
     const finalDeg = spins * 360 + landDeg;
-    const durationMs = 5600 + Math.floor(Math.random() * 900);
+    const durationMs = 5200 + Math.floor(Math.random() * 800);
+
+    if (!arrow) {
+      setTimeout(resolve, 400);
+      return;
+    }
 
     arrow.style.transition = 'none';
     arrow.style.transform = 'rotate(0deg)';
+    // force reflow
     void arrow.offsetWidth;
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        arrow.style.transition = `transform ${durationMs}ms cubic-bezier(0.06, 0.55, 0.1, 1)`;
+        arrow.style.transition = `transform ${durationMs}ms cubic-bezier(0.08, 0.6, 0.12, 1)`;
         arrow.style.transform = `rotate(${finalDeg}deg)`;
 
         setTimeout(() => {
+          // После остановки — однозначная подсветка результата
+          if (ring) {
+            if (success) {
+              ring.style.background = 'conic-gradient(from -90deg, rgba(61,214,140,0.98) 0deg 360deg)';
+            } else {
+              ring.style.background = 'conic-gradient(from -90deg, rgba(255,70,70,0.95) 0deg 360deg)';
+            }
+          }
+          if (chanceEl) {
+            chanceEl.textContent = success ? 'WIN' : 'LOSE';
+            chanceEl.style.color = success ? '#7CFF9A' : '#ff6b6b';
+          }
+          if (sub) sub.textContent = success ? 'success' : 'failed';
           if (label) {
             label.textContent = success ? 'Успех!' : 'Мимо';
             label.style.color = success ? 'var(--success)' : 'var(--danger)';
           }
-          setTimeout(resolve, 450);
-        }, durationMs + 40);
+          setTimeout(resolve, 500);
+        }, durationMs + 60);
       });
     });
   });
@@ -1240,18 +1357,19 @@ function updateUpgradeDial(chancePct) {
   let p = Number(chancePct) || 0;
   if (p > 0 && p <= 1) p = p * 100;
   p = Math.max(0, Math.min(100, p));
-  // Не крутим при простом обновлении шанса
+
   ring.style.transition = 'none';
   ring.style.transform = 'none';
-  // green win sector then red — 0° сверху
   ring.style.background = `conic-gradient(
     from -90deg,
     rgba(61, 214, 140, 0.95) 0deg ${p * 3.6}deg,
-    rgba(255, 70, 70, 0.85) ${p * 3.6}deg 360deg
+    rgba(255, 70, 70, 0.88) ${p * 3.6}deg 360deg
   )`;
+
   if (chanceEl) {
+    chanceEl.style.color = '';
     if (!p) chanceEl.textContent = '—';
-    else chanceEl.textContent = (p / 100).toFixed(2);
+    else chanceEl.textContent = Math.round(p) + '%';
   }
   if (sub) {
     if (p >= 50) sub.textContent = 'high chance';
