@@ -64,8 +64,16 @@ const API = {
   getUpgradeTargets(inventoryId) {
     return this.request('GET', `/upgrade/targets?inventoryId=${inventoryId || 0}`);
   },
-  upgrade(inventoryId, desiredChance) {
-    return this.request('POST', '/upgrade', { inventoryId, desiredChance });
+  upgrade(inventoryId, opts) {
+    const body = { inventoryId };
+    if (opts && typeof opts === 'object') {
+      if (opts.desiredChance != null) body.desiredChance = opts.desiredChance;
+      if (opts.targetSkinId != null) body.targetSkinId = opts.targetSkinId;
+    } else if (opts != null) {
+      // legacy: second arg = desiredChance number
+      body.desiredChance = opts;
+    }
+    return this.request('POST', '/upgrade', body);
   },
 
   // Admin
