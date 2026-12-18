@@ -173,7 +173,11 @@ const EXTRA_SKINS = [
   { id: "k13", name: "★ Flip Knife | Doppler", weapon: "Knife", rarity: "special", price: 15000 },
   { id: "k14", name: "★ Butterfly | Fade", weapon: "Knife", rarity: "special", price: 22000 },
   { id: "k15", name: "★ Karambit | Fade", weapon: "Knife", rarity: "special", price: 28000 },
-  { id: "k16", name: "★ M9 Bayonet | Doppler", weapon: "Knife", rarity: "special", price: 32000 }
+  { id: "k16", name: "★ M9 Bayonet | Doppler", weapon: "Knife", rarity: "special", price: 32000 },
+  { id: "k17", name: "★ Karambit | Lore", weapon: "Knife", rarity: "special", price: 55000 },
+  { id: "k18", name: "★ Butterfly | Doppler", weapon: "Knife", rarity: "special", price: 62000 },
+  { id: "k19", name: "★ M9 Bayonet | Fade", weapon: "Knife", rarity: "special", price: 70000 },
+  { id: "k20", name: "★ Karambit | Gamma Doppler", weapon: "Knife", rarity: "special", price: 85000 }
 ];
 
 function getCase(caseId) {

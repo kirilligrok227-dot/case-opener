@@ -2266,3 +2266,21 @@ nav.nav {
 }
 .up-bar-leg-ok { color: #3dd68c; }
 .up-bar-leg-bad { color: #ff5c5c; }
+
+.multi-result-actions {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 24px;
+  position: relative;
+  z-index: 6;
+}
+.multi-result-actions .btn {
+  width: 100%;
+}
+.multi-drop-card .sell-btn {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+}

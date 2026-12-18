@@ -748,75 +748,68 @@ function renderBattleResult(b) {
 
 
 
-function startReelAnimation(wonSkin) {
-  const reel = $('#reel');
-  const container = $('#reel-container');
-  if (!reel || !container || !state.currentCase) {
-    state.reelDurationMs = 1200;
-    return;
-  }
+function startReelAnimation(wonSkin, opts) {
+  opts = opts || {};
+  const fast = !!opts.fast;
+  const durationScale = opts.durationScale != null ? opts.durationScale : (fast ? 0.42 : 1);
 
-  const spinItems = 48 + Math.floor(Math.random() * 16);
-  const winIndex = spinItems - 6 - Math.floor(Math.random() * 5);
-  const pool = state.currentCase.skins || [];
-  const items = [];
-  for (let i = 0; i < spinItems; i++) {
-    items.push(pool[Math.floor(Math.random() * pool.length)] || wonSkin);
-  }
-  items[winIndex] = wonSkin;
+  return new Promise((resolve) => {
+    const reel = $('#reel');
+    const container = $('#reel-container');
+    if (!reel || !container || !state.currentCase) {
+      state.reelDurationMs = 400;
+      setTimeout(resolve, 400);
+      return;
+    }
 
-  if (winIndex > 0 && Math.random() < 0.45 && pool.length) {
-    const near = pool.filter(s => s.rarity !== wonSkin.rarity);
-    if (near.length) items[winIndex - 1] = near[Math.floor(Math.random() * near.length)];
-  }
+    const spinItems = fast ? (28 + Math.floor(Math.random() * 8)) : (48 + Math.floor(Math.random() * 16));
+    const winIndex = spinItems - 5 - Math.floor(Math.random() * 3);
+    const pool = state.currentCase.skins || [];
+    const items = [];
+    for (let i = 0; i < spinItems; i++) {
+      items.push(pool[Math.floor(Math.random() * Math.max(pool.length, 1))] || wonSkin);
+    }
+    items[winIndex] = wonSkin;
 
-  // На ленте не показываем StatTrak до результата
-  reel.innerHTML = items.map((skin, i) => {
-    const rarity = (RARITIES && RARITIES[skin.rarity]) || { color: '#888' };
-    const img = getSkinImage(skin);
-    let name = String(skin.name || '').replace(/^StatTrak™\s*/i, '');
-    name = name.replace(/</g, '&lt;');
-    const isWin = i === winIndex;
-    return `<div class="reel-item${isWin ? ' win' : ''}" style="border-color:${rarity.color}">
-      <div class="reel-rarity" style="background:${rarity.color}"></div>
-      <img src="${img}" alt="" />
-      <div class="reel-name">${name}</div>
-    </div>`;
-  }).join('');
+    reel.innerHTML = items.map((skin, i) => {
+      const rarity = (RARITIES && RARITIES[skin.rarity]) || { color: '#888' };
+      const img = getSkinImage(skin);
+      let name = String(skin.name || '').replace(/^StatTrak™\s*/i, '').replace(/</g, '&lt;');
+      return `<div class="reel-item${i === winIndex ? ' win' : ''}" style="border-color:${rarity.color}">
+        <div class="reel-rarity" style="background:${rarity.color}"></div>
+        <img src="${img}" alt="" />
+        <div class="reel-name">${name}</div>
+      </div>`;
+    }).join('');
 
-  reel.style.transition = 'none';
-  reel.style.transform = 'translateX(0px)';
+    reel.style.transition = 'none';
+    reel.style.transform = 'translateX(0px)';
 
-  const easings = [
-    'cubic-bezier(0.12, 0.75, 0.15, 1)',
-    'cubic-bezier(0.08, 0.62, 0.12, 1)',
-    'cubic-bezier(0.15, 0.85, 0.05, 1)',
-    'cubic-bezier(0.05, 0.7, 0.2, 1)'
-  ];
-  const easing = easings[Math.floor(Math.random() * easings.length)];
-  const duration = 4.3 + Math.random() * 2.0;
-  state.reelDurationMs = Math.round(duration * 1000);
+    const duration = (fast ? 1.35 : 4.5) * durationScale + (fast ? Math.random() * 0.35 : Math.random() * 1.5);
+    state.reelDurationMs = Math.round(duration * 1000);
+    const easing = 'cubic-bezier(0.08, 0.65, 0.12, 1)';
 
-  requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      const firstItem = reel.querySelector('.reel-item');
-      if (!firstItem) {
-        state.reelDurationMs = 1000;
-        return;
-      }
-      const itemWidth = firstItem.getBoundingClientRect().width || 120;
-      const containerWidth = container.getBoundingClientRect().width || 320;
-      const centerX = (containerWidth / 2) - (winIndex * itemWidth + itemWidth / 2);
-      const jitter = (Math.random() * 0.7 - 0.35) * itemWidth;
-      let targetX = centerX - jitter;
-
-      void reel.offsetWidth;
-      reel.style.transition = `transform ${duration.toFixed(2)}s ${easing}`;
-      reel.style.transform = `translateX(${targetX}px)`;
+      requestAnimationFrame(() => {
+        const firstItem = reel.querySelector('.reel-item');
+        if (!firstItem) {
+          state.reelDurationMs = 400;
+          setTimeout(resolve, 400);
+          return;
+        }
+        const itemWidth = firstItem.getBoundingClientRect().width || 120;
+        const containerWidth = container.getBoundingClientRect().width || 320;
+        const centerX = (containerWidth / 2) - (winIndex * itemWidth + itemWidth / 2);
+        const jitter = (Math.random() * 0.5 - 0.25) * itemWidth;
+        const targetX = centerX - jitter;
+        void reel.offsetWidth;
+        reel.style.transition = `transform ${duration.toFixed(2)}s ${easing}`;
+        reel.style.transform = `translateX(${targetX}px)`;
+        setTimeout(resolve, state.reelDurationMs + 80);
+      });
     });
   });
 }
-
 
 async function openCase() {
   if (state.isSpinning || !state.currentCase || !state.user) return;
@@ -853,44 +846,43 @@ async function openCase() {
 
     if (count === 1 && skins[0]) {
       $('#reel-container').style.display = 'block';
+      setOpenControlsVisible(false);
       SFX.spinStart();
-      startReelAnimation(skins[0]);
-      const wait = (state.reelDurationMs || 5000) + 400;
-      setTimeout(() => {
-        state.isSpinning = false;
-        SFX.spinStop();
-        SFX.win(skins[0].rarity);
-        showResult(skins[0], items[0] && items[0].id);
-        renderInventory();
-        if (typeof renderUpgrade === 'function') renderUpgrade();
-        loadLiveDrops();
-        state._keepOpenResult = true;
-        showOpenScreen(state.currentCase);
-        $('#open-btn').disabled = false;
-      }, wait);
+      await startReelAnimation(skins[0]);
+      state.isSpinning = false;
+      SFX.spinStop();
+      SFX.win(skins[0].rarity);
+      showResult(skins[0], items[0] && items[0].id);
+      renderInventory();
+      if (typeof renderUpgrade === 'function') renderUpgrade();
+      loadLiveDrops();
+      state._keepOpenResult = true;
+      showOpenScreen(state.currentCase);
     } else {
       $('#reel-container').style.display = 'block';
+      setOpenControlsVisible(false);
+      const statusEl = $('#open-case-name');
+      const baseName = state.currentCase.name;
       SFX.spinStart();
-      // быстрая анимация «пачки» на ленте, затем сетка результатов
-      const animSkin = skins[skins.length - 1] || skins[0];
-      if (animSkin) startReelAnimation(animSkin);
-      const wait = Math.min(3200, (state.reelDurationMs || 5000) * 0.55) + 200;
-      setTimeout(() => {
-        state.isSpinning = false;
-        SFX.spinStop();
-        const best = skins.reduce((a, b) => {
-          const order = { special: 5, covert: 4, classified: 3, restricted: 2, milspec: 1 };
-          return (order[b.rarity] || 0) >= (order[a.rarity] || 0) ? b : a;
-        }, skins[0] || { rarity: 'milspec' });
-        SFX.win(best.rarity);
-        $('#reel-container').style.display = 'none';
-        showMultiResults(skins, items);
-        renderInventory();
-        if (typeof renderUpgrade === 'function') renderUpgrade();
-        loadLiveDrops();
-        state._keepOpenResult = true;
-        showOpenScreen(state.currentCase);
-      }, wait);
+      for (let i = 0; i < skins.length; i++) {
+        if (statusEl) statusEl.textContent = `${baseName} · ${i + 1}/${skins.length}`;
+        await startReelAnimation(skins[i], { fast: true });
+        SFX.win(skins[i].rarity);
+        // короткая пауза между открытиями
+        await new Promise(r => setTimeout(r, 180));
+      }
+      SFX.spinStop();
+      // пауза 0.3с после последней остановки, потом окно со всем дропом
+      await new Promise(r => setTimeout(r, 300));
+      state.isSpinning = false;
+      $('#reel-container').style.display = 'none';
+      if (statusEl) statusEl.textContent = baseName;
+      showMultiResults(skins, items);
+      renderInventory();
+      if (typeof renderUpgrade === 'function') renderUpgrade();
+      loadLiveDrops();
+      state._keepOpenResult = true;
+      showOpenScreen(state.currentCase);
     }
   } catch (err) {
     state.isSpinning = false;
@@ -932,11 +924,16 @@ function showMultiResults(skins, items) {
   resultArea.innerHTML = `
     <div class="multi-drop-head">Выпало ×${(skins || []).length} · сумма ${totalVal.toLocaleString('ru-RU')} 🪙</div>
     <div class="multi-drop-grid">${cards}</div>
-    <div class="result-actions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
-      <button class="btn btn-gold" id="sell-multi-all-btn" onclick="sellMultiDrops()">Продать все · ${totalVal.toLocaleString('ru-RU')} 🪙</button>
-      <button class="btn btn-primary" onclick="openCase()">Открыть ещё</button>
-      <button class="btn btn-secondary" onclick="backToCases()">Назад к кейсам</button>
+    <div class="result-actions multi-result-actions">
+      <button type="button" class="btn btn-gold" id="sell-multi-all-btn" onclick="sellMultiDrops()">Продать все · ${totalVal.toLocaleString('ru-RU')} 🪙</button>
+      <button type="button" class="btn btn-primary" onclick="openCase()">Открыть ещё</button>
+      <button type="button" class="btn btn-secondary" onclick="backToCases()">Назад к кейсам</button>
     </div>`;
+  // прокрутить к кнопкам, чтобы «Продать все» было видно
+  setTimeout(() => {
+    const btn = $('#sell-multi-all-btn');
+    if (btn) btn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, 50);
 }
 
 async function sellMultiDrops() {

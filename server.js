@@ -340,77 +340,50 @@ function buildUpgradeTargets(item) {
     price: Number(item.price) || 0
   };
 
-  const wearOrder = { bs: 0, ww: 1, ft: 2, mw: 3, fn: 4 };
-  const curWear = item.wear || 'ft';
-  const curWearIdx = wearOrder[curWear] != null ? wearOrder[curWear] : 2;
-  const isST = !!item.statTrak;
   const invPrice = Number(item.price) || 0;
   const targets = [];
+  const seen = new Set();
 
-  // 1) Тот же скин, лучше износ
-  for (const w of WEAR_TIERS) {
-    if ((wearOrder[w.id] || 0) <= curWearIdx) continue;
-    let price = Math.round(base.price * w.priceMult);
-    if (isST) price = Math.round(price * STATTRAK_MULT);
-    if (!(price > invPrice)) continue; // только строго дороже
-    targets.push({
-      id: `${base.id}__wear_${w.id}${isST ? '_st' : ''}`,
-      baseId: base.id,
-      name: isST ? `StatTrak™ ${base.name}` : base.name,
-      weapon: base.weapon,
-      rarity: base.rarity,
-      price,
-      wear: w.id,
-      wearName: w.name,
-      statTrak: isST,
-      kind: 'wear'
-    });
-  }
-
-  // 2) StatTrak варианты (если ещё нет ST)
-  if (!isST) {
+  // Все скины каталога × все износы × обычный/StatTrak — только строго дороже текущего
+  for (const sk of getAllBaseSkins()) {
     for (const w of WEAR_TIERS) {
-      if ((wearOrder[w.id] || 0) < curWearIdx) continue;
-      const price = Math.round(base.price * w.priceMult * STATTRAK_MULT);
-      if (!(price > invPrice)) continue;
-      targets.push({
-        id: `${base.id}__st_${w.id}`,
-        baseId: base.id,
-        name: `StatTrak™ ${base.name}`,
-        weapon: base.weapon,
-        rarity: base.rarity,
-        price,
-        wear: w.id,
-        wearName: w.name,
-        statTrak: true,
-        kind: 'stattrak'
-      });
+      for (const st of [false, true]) {
+        let price = Math.round(Number(sk.price) * w.priceMult);
+        if (st) price = Math.round(price * STATTRAK_MULT);
+        if (!(price > invPrice)) continue;
+
+        const id = st
+          ? `${sk.id}__st_${w.id}`
+          : (w.id === 'ft' ? sk.id : `${sk.id}__wear_${w.id}`);
+        if (seen.has(id)) continue;
+        seen.add(id);
+
+        const baseName = String(sk.name || '').replace(/^StatTrak™\s*/i, '');
+        targets.push({
+          id,
+          baseId: sk.id,
+          name: st ? `StatTrak™ ${baseName}` : baseName,
+          weapon: sk.weapon,
+          rarity: sk.rarity,
+          price,
+          wear: w.id,
+          wearName: w.name,
+          statTrak: st,
+          kind: sk.id === base.id ? (st ? 'stattrak' : 'wear') : 'other'
+        });
+      }
     }
   }
 
-  // 3) Другие скины — только если дороже цены в инвентаре
-  const MAX_MULT = 8;
-  const maxPrice = Math.max(invPrice, base.price) * MAX_MULT;
-  for (const sk of getAllBaseSkins()) {
-    if (sk.id === base.id) continue;
-    // базовые варианты FT без ST
-    const price = sk.price;
-    if (!(price > invPrice) || price > maxPrice) continue;
-    targets.push({
-      id: sk.id,
-      baseId: sk.id,
-      name: sk.name,
-      weapon: sk.weapon,
-      rarity: sk.rarity,
-      price,
-      wear: 'ft',
-      wearName: 'После полевых испытаний',
-      statTrak: false,
-      kind: 'other'
-    });
-  }
-
   targets.sort((a, b) => a.price - b.price);
+  // не отдаём тысячи вариантов — ближайшие по цене + топ дорогих
+  if (targets.length > 80) {
+    const near = targets.slice(0, 50);
+    const top = targets.slice(-30);
+    const map = new Map();
+    for (const t of near.concat(top)) map.set(t.id, t);
+    return Array.from(map.values()).sort((a, b) => a.price - b.price);
+  }
   return targets;
 }
 
