@@ -2321,3 +2321,43 @@ nav.nav {
   font-weight: 800 !important;
   border-radius: 10px !important;
 }
+
+.open-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.05);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  width: auto;
+}
+.open-back-btn:active {
+  background: rgba(91, 156, 255, 0.15);
+  border-color: var(--accent);
+}
+
+.btn-sold {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  border-radius: 10px !important;
+  background: #2a2f3d !important;
+  color: #8b96ab !important;
+  border: 1px solid rgba(255,255,255,0.08) !important;
+  box-shadow: none !important;
+  cursor: default !important;
+  opacity: 0.85;
+  pointer-events: none;
+}
+.result-sell-btn {
+  width: 100%;
+  margin-bottom: 8px;
+}

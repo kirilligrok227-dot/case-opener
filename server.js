@@ -254,10 +254,22 @@ app.post('/api/open-case', auth, (req, res) => {
   const items = [];
   const skins = [];
 
+  // задержка ленты: 1 кейс ~5.5с; мульти — после каждой «быстрой» анимации + 0.3с в конце
   for (let i = 0; i < count; i++) {
     const wonSkin = rollSkin(caseData, personal);
     store.recordOpen(user.id, wonSkin.rarity, wonSkin.statTrak);
-    store.addDrop(user.username, wonSkin, { source: 'case', caseName: caseData.name });
+    let revealDelayMs;
+    if (count === 1) {
+      revealDelayMs = 5800;
+    } else {
+      // ~1.6с на спин + 0.18 пауза, индекс с 0
+      revealDelayMs = Math.round((i + 1) * 1780 + 300);
+    }
+    store.addDrop(user.username, wonSkin, {
+      source: 'case',
+      caseName: caseData.name,
+      revealDelayMs
+    });
     const item = store.addInventoryItem(user.id, wonSkin);
     items.push(item);
     skins.push(wonSkin);
@@ -460,7 +472,7 @@ app.post('/api/upgrade', auth, (req, res) => {
     store.addDrop(user.username, {
       ...newSkin,
       skin_id: newSkin.id
-    }, { source: 'upgrade', chance: displayRounded });
+    }, { source: 'upgrade', chance: displayRounded, revealDelayMs: 5200 });
     return res.json({
       success: true,
       chance: displayRounded,
@@ -746,7 +758,7 @@ app.post('/api/battles/:id/join', auth, (req, res) => {
     const winUser = store.findUserById(winId);
     for (const sk of allSkins) {
       store.recordOpen(winId, sk.rarity, sk.statTrak);
-      if (winUser) store.addDrop(winUser.username, sk, { source: 'case', caseName: 'Battle · ' + caseData.name });
+      if (winUser) store.addDrop(winUser.username, sk, { source: 'case', caseName: 'Battle · ' + caseData.name, revealDelayMs: 2500 });
       store.addInventoryItem(winId, sk);
     }
   }

@@ -430,8 +430,12 @@ const store = {
   },
   addDrop(username, skin, meta = {}) {
     if (!db.recentDrops) db.recentDrops = [];
+    const now = Date.now();
+    // задержка показа в ленте (мс) — интрига до конца анимации
+    let delay = Number(meta.revealDelayMs);
+    if (!Number.isFinite(delay) || delay < 0) delay = 0;
     const drop = {
-      id: Date.now() + Math.floor(Math.random() * 1000),
+      id: now + Math.floor(Math.random() * 1000),
       username,
       name: skin.name,
       weapon: skin.weapon,
@@ -443,7 +447,8 @@ const store = {
       source: meta.source || 'case', // case | upgrade
       caseName: meta.caseName || null,
       chance: meta.chance != null ? Number(meta.chance) : null,
-      created_at: new Date().toISOString()
+      created_at: new Date().toISOString(),
+      revealAt: now + delay
     };
     db.recentDrops.unshift(drop);
     if (db.recentDrops.length > 40) db.recentDrops = db.recentDrops.slice(0, 40);
@@ -452,7 +457,15 @@ const store = {
   },
 
   getRecentDrops(limit = 20) {
-    return (db.recentDrops || []).slice(0, limit);
+    const now = Date.now();
+    return (db.recentDrops || [])
+      .filter(d => !d.revealAt || d.revealAt <= now)
+      .slice(0, limit)
+      .map(d => {
+        // клиенту revealAt не нужен
+        const { revealAt, ...rest } = d;
+        return rest;
+      });
   },
 
   // Забрать предмет без удаления записи цены и т.д.

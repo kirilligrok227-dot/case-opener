@@ -225,8 +225,9 @@
 
       <section id="section-open" class="section">
         <div class="open-screen">
+          <button type="button" class="open-back-btn" onclick="backToCases()" aria-label="Назад к кейсам">← К кейсам</button>
           <div class="selected-case">
-            <div class="case-icon" id="open-case-icon"></div>
+            <div class="case-icon" id="open-case-icon" onclick="backToCases()" title="Назад" style="cursor:pointer"></div>
             <div class="case-name" id="open-case-name" style="font-size:20px;font-weight:700;margin-bottom:6px"></div>
             <div id="open-case-price" style="color:var(--text-muted);font-size:13px"></div>
           </div>

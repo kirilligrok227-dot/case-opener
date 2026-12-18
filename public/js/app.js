@@ -523,15 +523,21 @@ function renderCaseContents(caseData) {
 }
 
 function backToCases() {
+  if (state.isSpinning) return;
   const ra = $('#result-area');
   if (ra) {
     ra.style.display = 'none';
     ra.innerHTML = '';
   }
   setOpenControlsVisible(true);
+  state.currentCase = null;
+  state._keepOpenResult = false;
   $$('.section').forEach(s => s.classList.remove('active'));
-  $('#section-cases').classList.add('active');
+  $('#section-cases')?.classList.add('active');
   $$('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.section === 'cases'));
+  closeSideMenu();
+  renderCases();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 
@@ -857,7 +863,9 @@ async function openCase() {
       showResult(skins[0], items[0] && items[0].id);
       renderInventory();
       if (typeof renderUpgrade === 'function') renderUpgrade();
-      loadLiveDrops();
+      // лента подтянется с задержкой сервера; ещё раз чуть позже
+      setTimeout(() => loadLiveDrops(), 400);
+      setTimeout(() => loadLiveDrops(), 2000);
       state._keepOpenResult = true;
       showOpenScreen(state.currentCase);
     } else {
@@ -882,7 +890,8 @@ async function openCase() {
       showMultiResults(skins, items);
       renderInventory();
       if (typeof renderUpgrade === 'function') renderUpgrade();
-      loadLiveDrops();
+      setTimeout(() => loadLiveDrops(), 400);
+      setTimeout(() => loadLiveDrops(), 2500);
       state._keepOpenResult = true;
       showOpenScreen(state.currentCase);
     }
@@ -958,11 +967,24 @@ async function sellMultiDrops() {
     if (typeof renderUpgrade === 'function') renderUpgrade();
     const ra = $('#result-area');
     if (ra) {
-      ra.querySelectorAll('.multi-drop-card').forEach(c => c.remove());
       const head = ra.querySelector('.multi-drop-head');
       if (head) head.textContent = `Продано на ${Number(data.soldTotal || 0).toLocaleString('ru-RU')} 🪙`;
-      const btn = $('#sell-multi-all-btn');
-      if (btn) btn.remove();
+      ra.querySelectorAll('.multi-sell-btn, .result-sell-btn').forEach(btn => {
+        btn.disabled = true;
+        btn.onclick = null;
+        btn.removeAttribute('onclick');
+        btn.classList.remove('btn-gold');
+        btn.classList.add('btn-sold');
+        btn.textContent = 'Продано';
+      });
+      const allBtn = $('#sell-multi-all-btn');
+      if (allBtn) {
+        allBtn.disabled = true;
+        allBtn.classList.remove('btn-gold');
+        allBtn.classList.add('btn-sold');
+        allBtn.textContent = 'Всё продано';
+        allBtn.onclick = null;
+      }
     }
     showToast(`Продано всё: +${Number(data.soldTotal || 0).toLocaleString('ru-RU')} 🪙`, 'success');
   } catch (err) {
@@ -981,7 +1003,7 @@ function showResult(skin, invId) {
   const safeName = String(skin.name || '').replace(/</g, '&lt;');
   const price = Number(skin.price || 0).toLocaleString('ru-RU');
   const sellBtn = invId
-    ? `<button class="btn btn-secondary" onclick="sellItem(${invId})">Продать за ${price} 🪙</button>`
+    ? `<button type="button" class="btn btn-gold result-sell-btn" data-inv="${invId}" onclick="sellItem(${invId})">Продать · ${price} 🪙</button>`
     : '';
   resultArea.innerHTML = `
     <div class="result-card ${rClass}" style="border-color:${rarity.color}">
@@ -1019,12 +1041,41 @@ async function sellItem(inventoryId) {
   try {
     const data = await API.sell(inventoryId);
     state.user.balance = data.balance;
-    state.user.inventory = state.user.inventory.filter(i => i.id !== inventoryId);
+    state.user.inventory = (state.user.inventory || []).filter(
+      i => i.id !== Number(inventoryId) && i.id !== inventoryId
+    );
+    if (state._lastMultiIds) {
+      state._lastMultiIds = state._lastMultiIds.filter(
+        id => id !== Number(inventoryId) && id !== inventoryId
+      );
+    }
     renderBalance();
     renderInventory();
     renderStats();
+    if (typeof renderUpgrade === 'function') renderUpgrade();
     SFX.sell();
-    showToast(`+${data.soldPrice.toLocaleString('ru-RU')} 🪙`, 'success');
+
+    // кнопки в окне дропа → серые «Продано»
+    const markSold = (btn) => {
+      if (!btn || btn.disabled) return;
+      btn.disabled = true;
+      btn.onclick = null;
+      btn.removeAttribute('onclick');
+      btn.classList.remove('btn-gold');
+      btn.classList.add('btn-sold');
+      btn.textContent = 'Продано';
+    };
+    document.querySelectorAll(
+      `#result-area [onclick*="sellItem(${inventoryId})"], #result-area [data-inv="${inventoryId}"]`
+    ).forEach(markSold);
+    // на всякий случай по тексту/классу multi
+    document.querySelectorAll('#result-area .multi-sell-btn, #result-area .result-sell-btn').forEach(btn => {
+      const oc = btn.getAttribute('onclick') || '';
+      const di = btn.getAttribute('data-inv') || '';
+      if (oc.includes(`sellItem(${inventoryId})`) || di === String(inventoryId)) markSold(btn);
+    });
+
+    showToast(`+${Number(data.soldPrice || 0).toLocaleString('ru-RU')} 🪙`, 'success');
   } catch (err) {
     SFX.error();
     showToast(err.message, 'error');
@@ -1499,6 +1550,8 @@ async function doUpgrade() {
 
     // Анимация: зелёная зона = шанс, маркер едет и останавливается
     await playUpgradeAnimation(data.chance, data.success);
+    setTimeout(() => loadLiveDrops(), 300);
+    setTimeout(() => loadLiveDrops(), 1800);
 
     const box = $('#upgrade-result');
     box.style.display = 'block';
@@ -2127,6 +2180,8 @@ function stopLiveDrops() {
 
 async function loadLiveDrops() {
   try {
+    // во время своей анимации не дёргаем ленту — не спойлерим
+    if (state.isSpinning || state.upgradeBusy) return;
     const drops = await API.getDrops();
     renderLiveDrops(drops || []);
   } catch (e) {}
